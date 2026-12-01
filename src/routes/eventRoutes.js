@@ -1,10 +1,14 @@
+
 import { DomainError } from "../domain/errors.js";
+import { requireUser, requireRole } from "../http/guards.js";
 
+export function registerEventRoutes(router, eventService, authService) {
+  // ORGANIZER: Create an event.
+  router.post("/api/events", async ({ req, body }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "organizer");
 
-export function registerEventRoutes(router, eventService) {
-  // Create a new event.
-  router.post("/api/events", async ({ body }) => {
-    const event = await eventService.createEvent(body);
+    const event = await eventService.createEvent(body, user.id);
 
     return {
       status: 201,
@@ -12,9 +16,16 @@ export function registerEventRoutes(router, eventService) {
     };
   });
 
-  // Add a ticket tier to an event.
-  router.post("/api/events/:id/tiers", async ({ params, body }) => {
-    const tier = await eventService.addTier(params.id, body);
+  // ORGANIZER: Add a ticket tier to an event they own.
+  router.post("/api/events/:id/tiers", async ({ req, params, body }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "organizer");
+
+    const tier = await eventService.addTier(
+      params.id,
+      body,
+      user.id
+    );
 
     return {
       status: 201,
@@ -22,9 +33,15 @@ export function registerEventRoutes(router, eventService) {
     };
   });
 
-  // Publish an event.
-  router.post("/api/events/:id/publish", async ({ params }) => {
-    const event = await eventService.publishEvent(params.id);
+  // ORGANIZER: Publish an event they own.
+  router.post("/api/events/:id/publish", async ({ req, params }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "organizer");
+
+    const event = await eventService.publishEvent(
+      params.id,
+      user.id
+    );
 
     return {
       status: 200,
@@ -32,23 +49,68 @@ export function registerEventRoutes(router, eventService) {
     };
   });
 
-  // Search published events.
-  router.get("/api/events", async ({ query }) => {
-    const options = { ...query };
+  // ORGANIZER: Unpublish an event they own.
+  router.post("/api/events/:id/unpublish", async ({ req, params }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "organizer");
 
-    if (options.maxPriceCents !== undefined) {
-      options.maxPriceCents = Number(options.maxPriceCents);
+    const event = await eventService.unpublishEvent(params.id, user.id);
+
+    return {
+      status: 200,
+      body: { data: event },
+    };
+  });
+
+  // ORGANIZER: View only their own events.
+  router.get("/api/events/mine", async ({ req }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "organizer");
+
+    const events = await eventService.listOrganizerEvents(user.id);
+
+    return {
+      status: 200,
+      body: {
+        data: events,
+        count: events.length,
+      },
+    };
+  });
+
+  // PUBLIC: Search published events.
+  router.get("/api/events", async ({ query }) => {
+    const options = {
+      q: query.q,
+      city: query.city,
+      from: query.from,
+      to: query.to,
+      sortBy: query.sortBy,
+    };
+
+    if (query.maxPriceCents !== undefined) {
+      options.maxPriceCents = Number(query.maxPriceCents);
+
+      if (
+        !Number.isInteger(options.maxPriceCents) ||
+        options.maxPriceCents < 0
+      ) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "maxPriceCents must be a non-negative integer."
+        );
+      }
     }
 
-    if (options.onlyAvailable !== undefined) {
-      if (!["true", "false"].includes(options.onlyAvailable)) {
+    if (query.onlyAvailable !== undefined) {
+      if (!["true", "false"].includes(query.onlyAvailable)) {
         throw new DomainError(
-          "VALIDATION",
+          "VALIDATION_ERROR",
           "onlyAvailable must be true or false."
         );
       }
 
-      options.onlyAvailable = options.onlyAvailable === "true";
+      options.onlyAvailable = query.onlyAvailable === "true";
     }
 
     const events = await eventService.searchEvents(options);
@@ -59,6 +121,16 @@ export function registerEventRoutes(router, eventService) {
         data: events,
         count: events.length,
       },
+    };
+  });
+
+    // PUBLIC: View a published event and its ticket tiers.
+  router.get("/api/events/:id", async ({ params }) => {
+    const event = await eventService.getPublishedEvent(params.id);
+
+    return {
+      status: 200,
+      body: { data: event },
     };
   });
 }

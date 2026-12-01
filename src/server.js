@@ -6,6 +6,15 @@ import { config } from "./config.js";
 import { createDatabase } from "./db/connection.js";
 import { createSQLiteRepository } from "./repositories/sqlite.js";
 
+if (
+  typeof config.jwtSecret !== "string" ||
+  config.jwtSecret.length < 32
+) {
+  throw new Error(
+    "JWT_SECRET is missing or too short. Configure a secret of at least 32 characters."
+  );
+}
+
 // Create the SQLite database connection.
 const db = createDatabase();
 
@@ -13,7 +22,10 @@ const db = createDatabase();
 const repository = createSQLiteRepository(db);
 
 // Pass the SQLite repository into the application.
-const app = createApp({ repository });
+const app = createApp({
+  repository,
+  authSecret: config.jwtSecret,
+});
 
 // Create the HTTP server.
 const server = createServer(app);

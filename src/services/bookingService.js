@@ -1,3 +1,4 @@
+
 import { assertTransition } from "../domain/bookingStateMachine.js";
 import { DomainError } from "../domain/errors.js";
 
@@ -7,7 +8,10 @@ export function createBookingService(repository, paymentGateway) {
     typeof repository.createPendingBooking !== "function" ||
     typeof repository.findBookingByReference !== "function" ||
     typeof repository.saveBooking !== "function" ||
-    typeof repository.cancelPendingBooking !== "function"
+    typeof repository.cancelPendingBooking !== "function" ||
+    typeof repository.listBookingsByUserId !== "function" ||
+    typeof repository.findTierById !== "function" ||
+    typeof repository.findEventById !== "function"
   ) {
     throw new TypeError("A valid booking repository is required.");
   }
@@ -17,25 +21,63 @@ export function createBookingService(repository, paymentGateway) {
   }
 
   async function findOwnedBooking(reference, userId) {
+    if (typeof userId !== "string" || !userId.trim()) {
+      throw new DomainError("VALIDATION", "A valid user ID is required.");
+    }
+
+    const booking = await repository.findBookingByReference(reference);
+
+    if (!booking) {
+      throw new DomainError("NOT_FOUND", "Booking not found.");
+    }
+
+    if (booking.userId !== userId.trim()) {
+      throw new DomainError("FORBIDDEN", "You cannot access this booking.");
+    }
+
+    return booking;
+  }
+
+  return {
+    async createBooking({ tierId, quantity, userId }) {
+      return repository.createPendingBooking(tierId, quantity, userId);
+    },
+
+    async listUserBookings(userId) {
       if (typeof userId !== "string" || !userId.trim()) {
         throw new DomainError("VALIDATION", "A valid user ID is required.");
       }
 
-      const booking = await repository.findBookingByReference(reference);
+      const bookings = await repository.listBookingsByUserId(userId.trim());
 
-      if (!booking) {
-        throw new DomainError("NOT_FOUND", "Booking not found.");
-      }
+      return Promise.all(
+        bookings.map(async (booking) => {
+          const tier = await repository.findTierById(booking.tierId);
 
-      if (booking.userId !== userId.trim()) {
-        throw new DomainError("FORBIDDEN", "You cannot access this booking.");
-      }
+          const event = tier
+            ? await repository.findEventById(tier.eventId)
+            : null;
 
-      return booking;
-    }
-  return {
-    async createBooking({ tierId, quantity, userId }) {
-      return repository.createPendingBooking(tierId, quantity, userId);
+          return {
+            ...booking,
+            tier: tier
+              ? {
+                  id: tier.id,
+                  name: tier.name,
+                }
+              : null,
+            event: event
+              ? {
+                  id: event.id,
+                  title: event.title,
+                  city: event.city,
+                  venue: event.venue,
+                  date: event.date,
+                }
+              : null,
+          };
+        })
+      );
     },
 
     async payBooking(reference, userId, { outcome = "success" } = {}) {
@@ -48,7 +90,6 @@ export function createBookingService(repository, paymentGateway) {
         outcome,
       });
 
-      // Validate the gateway response.
       if (!payment || typeof payment.success !== "boolean") {
         throw new DomainError(
           "PAYMENT_ERROR",

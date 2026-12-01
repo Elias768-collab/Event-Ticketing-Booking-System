@@ -14,21 +14,30 @@ async function createBookingTestContext() {
   const bookingService = createBookingService(repository, paymentGateway);
 
   // Create and publish an event with an available ticket tier.
-  const event = await eventService.createEvent({
-    title: "Backend Conference",
-    description: "A test event",
-    city: "Lagos",
-    venue: "Landmark Centre",
-    date: "2027-03-15",
-  });
+  const organizerId = "organizer-1";
 
-  const tier = await eventService.addTier(event.id, {
-    name: "Regular",
-    priceCents: 1500000,
-    capacity: 100,
-  });
+  const event = await eventService.createEvent(
+    {
+      title: "Backend Conference",
+      description: "A test event",
+      city: "Lagos",
+      venue: "Landmark Centre",
+      date: "2027-03-15",
+    },
+    organizerId
+  );
 
-  await eventService.publishEvent(event.id);
+  const tier = await eventService.addTier(
+    event.id,
+    {
+      name: "Regular",
+      priceCents: 1500000,
+      capacity: 100,
+    },
+    organizerId
+  );
+
+  await eventService.publishEvent(event.id, organizerId);
 
   return {
     repository,
