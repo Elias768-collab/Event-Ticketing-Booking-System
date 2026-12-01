@@ -219,4 +219,62 @@ The implementation was integrated and verified through local execution, automate
 
 **Known limitation:** The frontend currently uses mock data rather than the production SQLite-backed API. The active booking reference is held in page memory, so pending-booking recovery after a page reload is not yet implemented.
 
-**Next step:** Build 7 will integrate the frontend with the existing REST API and address pending-booking recovery.
+## Build 7 – Authentication, Authorization and Frontend Integration
+
+### 1. User Authentication
+
+- **AI assistance:** Used AI guidance to design and implement user registration, login, password hashing and token-based authentication.
+- **Purpose:** Ensure users can securely access the application using registered accounts.
+- **Implementation:** Added password hashing with Node.js `crypto.scrypt`, signed JWT authentication using HMAC SHA-256, and authentication services and routes.
+- **My contribution:** Integrated the authentication modules, reviewed the password and token handling, and tested registration, login, invalid credentials and current-user retrieval.
+
+### 2. Role-Based Access Control
+
+- **AI assistance:** Helped design role-based authorization and protected API routes.
+- **Purpose:** Restrict application operations according to user roles.
+- **Implementation:** Added attendee and organizer roles, bearer-token verification and reusable authorization guards. Public registration is restricted to attendee and organizer roles.
+- **My contribution:** Integrated the guards into the event and booking routes and tested unauthorized requests, invalid tokens and incorrect user roles.
+
+### 3. Resource Ownership and Security
+
+- **AI assistance:** Guided the implementation of ownership checks for events and bookings.
+- **Purpose:** Prevent users from accessing or modifying resources belonging to other users.
+- **Implementation:** Connected event ownership to authenticated organizer IDs and booking ownership to authenticated attendee IDs. Added protected endpoints for retrieving personal bookings and organizer events.
+- **My contribution:** Reviewed the ownership checks and added API tests to verify that attendees cannot access other users' bookings and organizers cannot modify other organizers' events.
+
+### 4. Frontend Integration
+
+- **AI assistance:** Helped connect the browser-based frontend to the production REST API and implement authentication session handling.
+- **Purpose:** Replace the mock frontend workflow with real API communication.
+- **Implementation:** Added the API client, session management, login and signup page, My Tickets page and Organizer Dashboard. Integrated event creation, ticket-tier management, publishing, unpublishing, booking and payment workflows.
+- **My contribution:** Integrated the frontend modules, tested the pages in the browser and verified that attendee and organizer operations were restricted to the appropriate roles.
+
+### 5. Event Publishing and Unpublishing
+
+- **AI assistance:** Helped connect the existing domain-level unpublishing functionality to the repositories, event service, protected API route and organizer dashboard.
+- **Purpose:** Allow organizers to remove their published events from public discovery without deleting the event or its ticket tiers.
+- **Implementation:** Added unpublishing support to both SQLite and in-memory repositories and exposed a protected `POST /api/events/:id/unpublish` endpoint.
+- **My contribution:** Implemented the dashboard interaction and added API tests for ownership protection, public visibility and republishing. Verified the feature manually in the browser.
+
+### 6. Testing and Verification
+
+- **AI assistance:** Guided the creation and troubleshooting of authentication, token, password and API security tests.
+- **Purpose:** Verify authentication, authorization, ownership enforcement and frontend integration.
+- **My contribution:** Reviewed test failures, corrected implementation issues, ran syntax checks and tested the application through the browser.
+- **Verification:** All 97 automated tests passed, with 0 failures. The unpublish feature and organizer workflow were also verified manually in the browser.
+
+### Learning Outcomes
+
+- Understanding password hashing and secure password verification.
+- Understanding JWT signing, verification, expiration and algorithm validation.
+- Understanding authentication versus authorization.
+- Implementing role-based access control and resource ownership checks.
+- Connecting browser-based JavaScript modules to a protected REST API.
+- Understanding how session storage can maintain authentication state in a browser tab.
+- Understanding how authentication and authorization fit into a layered backend architecture.
+
+### Reflection
+
+Build 7 helped me understand that authentication is more than checking whether a user has logged in. The server must verify the user's identity, establish their role and enforce ownership before allowing access to protected resources.
+
+I also learned how to connect a frontend application to a production API while keeping identity and authorization decisions on the server rather than trusting information supplied by the browser.
