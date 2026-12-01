@@ -1,7 +1,11 @@
 
--- Users who create bookings.
+-- Users who create bookings and manage events.
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
+    email TEXT UNIQUE,
+    password_hash TEXT,
+    role TEXT NOT NULL DEFAULT 'attendee'
+        CHECK (role IN ('attendee', 'organizer', 'staff')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -13,7 +17,11 @@ CREATE TABLE IF NOT EXISTS events (
     venue TEXT NOT NULL,
     date TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'draft'
-        CHECK (status IN ('draft', 'published'))
+        CHECK (status IN ('draft', 'published')),
+    organizer_id TEXT,
+
+    FOREIGN KEY (organizer_id)
+        REFERENCES users(id)
 );
 
 -- Ticket categories belonging to events.

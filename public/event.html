@@ -24,8 +24,10 @@
       <span>VenueLink</span>
     </a>
 
-    <nav aria-label="Main navigation">
+   <nav aria-label="Main navigation">
       <a href="./index.html">Browse events</a>
+      <a href="./login.html">Login</a>
+      <a href="./tickets.html">My Tickets</a>
     </nav>
   </header>
 
@@ -50,23 +52,18 @@
 
       <div id="booking-summary"></div>
 
-      <p class="countdown">
-        Time remaining:
-        <strong id="countdown">10:00</strong>
+      <p id="hold-message" role="status">
+        Your booking is pending payment.
       </p>
 
-      <p id="hold-message" role="status">
-        Your tickets are being held temporarily.
-        </p>
-
-        <!-- The form allows JavaScript to handle the payment submission. -->
-        <form id="payment-form">
+      <form id="payment-form">
         <button id="pay-button" class="primary-button" type="submit">
-            Pay now
+          Pay now
         </button>
-        </form>
+      </form>
 
-        <p id="payment-message" role="alert" aria-live="polite"></p>
+      <p id="payment-message" role="alert" aria-live="polite"></p>
+    </section>
   </main>
 
   <footer class="site-footer">

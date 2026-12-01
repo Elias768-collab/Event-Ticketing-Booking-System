@@ -1,14 +1,16 @@
-function getUserId(req) {
-  return req.headers["x-user-id"];
-}
 
-export function registerBookingRoutes(router, bookingService) {
-  // Create a pending booking.
+import { requireUser, requireRole } from "../http/guards.js";
+
+export function registerBookingRoutes(router, bookingService, authService) {
+  // ATTENDEE: Create a booking.
   router.post("/api/bookings", async ({ req, body }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "attendee");
+
     const booking = await bookingService.createBooking({
       tierId: body?.tierId,
       quantity: body?.quantity,
-      userId: getUserId(req),
+      userId: user.id,
     });
 
     return {
@@ -17,38 +19,52 @@ export function registerBookingRoutes(router, bookingService) {
     };
   });
 
-  // Pay for a pending booking.
-  router.post(
-    "/api/bookings/:reference/pay",
-    async ({ req, params, body }) => {
-      const booking = await bookingService.payBooking(
-        params.reference,
-        getUserId(req),
-        {
-          outcome: body?.outcome ?? "success",
-        }
-      );
+  // ATTENDEE: View only their own bookings.
+  router.get("/api/bookings", async ({ req }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "attendee");
 
-      return {
-        status: 200,
-        body: { data: booking },
-      };
-    }
-  );
+    const bookings = await bookingService.listUserBookings(user.id);
 
-  // Cancel a pending booking.
-  router.post(
-    "/api/bookings/:reference/cancel",
-    async ({ req, params }) => {
-      const booking = await bookingService.cancelBooking(
-        params.reference,
-        getUserId(req)
-      );
+    return {
+      status: 200,
+      body: {
+        data: bookings,
+        count: bookings.length,
+      },
+    };
+  });
 
-      return {
-        status: 200,
-        body: { data: booking },
-      };
-    }
-  );
+  // ATTENDEE: Pay for their own booking.
+  router.post("/api/bookings/:reference/pay", async ({ req, params, body }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "attendee");
+
+    const booking = await bookingService.payBooking(
+      params.reference,
+      user.id,
+      { outcome: body?.outcome ?? "success" }
+    );
+
+    return {
+      status: 200,
+      body: { data: booking },
+    };
+  });
+
+  // ATTENDEE: Cancel their own booking.
+  router.post("/api/bookings/:reference/cancel", async ({ req, params }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "attendee");
+
+    const booking = await bookingService.cancelBooking(
+      params.reference,
+      user.id
+    );
+
+    return {
+      status: 200,
+      body: { data: booking },
+    };
+  });
 }

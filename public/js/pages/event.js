@@ -5,6 +5,8 @@ import {
   pay,
 } from "../api.js";
 
+import { getUser } from "../session.js";
+
 import {
   element,
   formatPrice,
@@ -19,16 +21,13 @@ const eventId = params.get("id");
 const eventContent = document.querySelector("#event-content");
 const checkoutPanel = document.querySelector("#checkout-panel");
 const bookingSummary = document.querySelector("#booking-summary");
-const countdownElement = document.querySelector("#countdown");
 const holdMessage = document.querySelector("#hold-message");
 const paymentForm = document.querySelector("#payment-form");
 const paymentMessage = document.querySelector("#payment-message");
 const payButton = document.querySelector("#pay-button");
 
-// Keep track of the active booking and countdown.
+// Keep track of the active booking.
 let currentBooking = null;
-let countdownInterval = null;
-
 
 // Format event dates for visitors.
 function formatDate(dateValue) {
@@ -142,6 +141,26 @@ function renderTier(tier) {
   });
 
   reserveButton.addEventListener("click", async () => {
+    // Require login before allowing a booking.
+    const user = getUser();
+
+    if (!user) {
+      const returnTo = `/event.html?id=${encodeURIComponent(eventId)}`;
+
+      // Visitors re-directed to login
+      window.location.assign(
+        `/login.html?returnTo=${encodeURIComponent(returnTo)}`
+      );
+
+      return;
+    }
+
+    // Only attendee accounts can book tickets.
+    if (user.role !== "attendee") {
+      showPageError("Only attendee accounts can book tickets.");
+      return;
+    }
+
     const quantity = Number(quantityInput.value);
 
     if (
@@ -224,9 +243,9 @@ function showCheckout(booking) {
   );
 
   paymentMessage.textContent = "";
-  holdMessage.textContent = "Your tickets are being held temporarily.";
-
-  startCountdown(booking.expiresAt);
+  holdMessage.textContent = "Your booking is pending payment.";
+  payButton.disabled = false;
+  payButton.textContent = "Pay now";
 
   // Bring the checkout section into view.
   checkoutPanel.scrollIntoView({
@@ -236,41 +255,7 @@ function showCheckout(booking) {
 }
 
 
-// Show the remaining hold time.
-// This countdown is a frontend demonstration; the current backend
-// does not enforce booking expiry or automatically release held seats.
-function startCountdown(expiresAt) {
-  clearInterval(countdownInterval);
-
-  function updateCountdown() {
-    const remainingMilliseconds = new Date(expiresAt).getTime() - Date.now();
-    const remainingSeconds = Math.max(
-      0,
-      Math.floor(remainingMilliseconds / 1000)
-    );
-
-    const minutes = Math.floor(remainingSeconds / 60);
-    const seconds = remainingSeconds % 60;
-
-    countdownElement.textContent =
-      `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-
-    if (remainingSeconds <= 0) {
-      clearInterval(countdownInterval);
-
-      holdMessage.textContent =
-        "The displayed hold time has expired. Please do not attempt payment.";
-
-      payButton.disabled = true;
-    }
-  }
-
-  updateCountdown();
-  countdownInterval = setInterval(updateCountdown, 1000);
-}
-
-
-// Handle mock payment.
+// Handle authenticated payment.
 paymentForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
@@ -279,21 +264,8 @@ paymentForm.addEventListener("submit", async (event) => {
     return;
   }
 
-  if (new Date(currentBooking.expiresAt).getTime() <= Date.now()) {
-    paymentMessage.textContent =
-      "The displayed hold time has expired. Please start a new booking.";
-
-    payButton.disabled = true;
-    return;
-  }
-
-  // The attendee does not choose the payment outcome.
-  // The mock API uses its default successful outcome.
-    // const response = await pay(currentBooking.reference);
-
   payButton.disabled = true;
   payButton.textContent = "Processing...";
-
   paymentMessage.textContent = "";
 
   try {
@@ -301,9 +273,6 @@ paymentForm.addEventListener("submit", async (event) => {
 
     currentBooking = response.data;
 
-    clearInterval(countdownInterval);
-
-    countdownElement.textContent = "Complete";
     holdMessage.textContent = "Payment successful.";
 
     paymentMessage.textContent =
@@ -311,8 +280,6 @@ paymentForm.addEventListener("submit", async (event) => {
 
     payButton.textContent = "Payment complete";
   } catch (error) {
-    // A declined payment should leave the booking pending.
-    // The user can select a successful outcome and retry.
     paymentMessage.textContent =
       error.message || "Payment failed. Please try again.";
 
@@ -320,7 +287,6 @@ paymentForm.addEventListener("submit", async (event) => {
     payButton.textContent = "Try payment again";
   }
 });
-
 
 // Load the selected event.
 async function loadEvent() {

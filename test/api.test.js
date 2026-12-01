@@ -6,10 +6,18 @@ import { createServer } from "node:http";
 import { createApp } from "../src/http/app.js";
 import { createMemoryRepository } from "../src/repositories/memory.js";
 
-// Start a real HTTP server with an isolated repository.
+// Dedicated secret for isolated API tests.
+const TEST_JWT_SECRET = "test-secret-for-api-tests-at-least-32-characters";
+
 async function startTestServer() {
   const repository = createMemoryRepository();
-  const server = createServer(createApp({ repository }));
+
+  const server = createServer(
+    createApp({
+      repository,
+      authSecret: TEST_JWT_SECRET,
+    })
+  );
 
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -34,6 +42,24 @@ async function startTestServer() {
   };
 }
 
+// Register a user and obtain their authentication token.
+async function registerUser(baseUrl, email, role) {
+  const response = await fetch(`${baseUrl}/api/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email,
+      password: "StrongPassword123",
+      role,
+    }),
+  });
+
+  assert.equal(response.status, 201);
+
+  const body = await response.json();
+  return body.data;
+}
+
 // Reusable event details for API requests.
 const eventDetails = {
   title: "Backend Conference",
@@ -49,11 +75,16 @@ const tierDetails = {
   capacity: 100,
 };
 
-// Create an event and ticket tier through the API.
-async function createPublishedEvent(baseUrl) {
+// Create an event and ticket tier using an organizer's token.
+async function createPublishedEvent(baseUrl, organizerToken) {
+  const authorization = `Bearer ${organizerToken}`;
+
   const eventResponse = await fetch(`${baseUrl}/api/events`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: authorization,
+    },
     body: JSON.stringify(eventDetails),
   });
 
@@ -65,7 +96,10 @@ async function createPublishedEvent(baseUrl) {
     `${baseUrl}/api/events/${event.id}/tiers`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: authorization,
+      },
       body: JSON.stringify(tierDetails),
     }
   );
@@ -76,7 +110,12 @@ async function createPublishedEvent(baseUrl) {
 
   const publishResponse = await fetch(
     `${baseUrl}/api/events/${event.id}/publish`,
-    { method: "POST" }
+    {
+      method: "POST",
+      headers: {
+        Authorization: authorization,
+      },
+    }
   );
 
   assert.equal(publishResponse.status, 200);
@@ -84,13 +123,13 @@ async function createPublishedEvent(baseUrl) {
   return { event, tier };
 }
 
-// Create a pending booking through the API.
-async function createBooking(baseUrl, tierId, userId = "user-1") {
+// Create a pending booking using an attendee's token.
+async function createBooking(baseUrl, tierId, attendeeToken) {
   const response = await fetch(`${baseUrl}/api/bookings`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-user-id": userId,
+      Authorization: `Bearer ${attendeeToken}`,
     },
     body: JSON.stringify({
       tierId,
@@ -104,53 +143,34 @@ async function createBooking(baseUrl, tierId, userId = "user-1") {
   };
 }
 
+
+
 test("API creates, publishes, searches and books an event", async () => {
   const server = await startTestServer();
 
   try {
     const { baseUrl } = server;
 
-    // Create event.
-    const eventResponse = await fetch(`${baseUrl}/api/events`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(eventDetails),
-    });
+    const organizer = await registerUser(
+      baseUrl,
+      "organizer@example.com",
+      "organizer"
+    );
 
-    assert.equal(eventResponse.status, 201);
+    const attendee = await registerUser(
+      baseUrl,
+      "attendee@example.com",
+      "attendee"
+    );
 
-    const { data: event } = await eventResponse.json();
+    const { event, tier } = await createPublishedEvent(
+      baseUrl,
+      organizer.token
+    );
 
     assert.equal(event.title, eventDetails.title);
 
-    // Add ticket tier.
-    const tierResponse = await fetch(
-      `${baseUrl}/api/events/${event.id}/tiers`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(tierDetails),
-      }
-    );
-
-    assert.equal(tierResponse.status, 201);
-
-    const { data: tier } = await tierResponse.json();
-
-    assert.equal(tier.name, tierDetails.name);
-
-    // Publish event.
-    const publishResponse = await fetch(
-      `${baseUrl}/api/events/${event.id}/publish`,
-      { method: "POST" }
-    );
-
-    assert.equal(publishResponse.status, 200);
-
-    const publishedBody = await publishResponse.json();
-    assert.equal(publishedBody.data.status, "published");
-
-    // Search published events.
+    // Search published events without authentication.
     const searchResponse = await fetch(
       `${baseUrl}/api/events?q=backend&city=Lagos&sortBy=date`
     );
@@ -162,9 +182,9 @@ test("API creates, publishes, searches and books an event", async () => {
     assert.equal(searchBody.count, 1);
     assert.equal(searchBody.data[0].id, event.id);
 
-    // Create booking.
+    // Create a booking as an attendee.
     const { response: bookingResponse, body: bookingBody } =
-      await createBooking(baseUrl, tier.id);
+      await createBooking(baseUrl, tier.id, attendee.token);
 
     assert.equal(bookingResponse.status, 201);
     assert.equal(bookingBody.data.status, "pending");
@@ -180,9 +200,29 @@ test("API successfully pays for a pending booking", async () => {
 
   try {
     const { baseUrl } = server;
-    const { tier } = await createPublishedEvent(baseUrl);
 
-    const { body } = await createBooking(baseUrl, tier.id);
+    const organizer = await registerUser(
+      baseUrl,
+      "organizer@example.com",
+      "organizer"
+    );
+
+    const attendee = await registerUser(
+      baseUrl,
+      "attendee@example.com",
+      "attendee"
+    );
+
+    const { tier } = await createPublishedEvent(
+      baseUrl,
+      organizer.token
+    );
+
+    const { body } = await createBooking(
+      baseUrl,
+      tier.id,
+      attendee.token
+    );
 
     const paymentResponse = await fetch(
       `${baseUrl}/api/bookings/${body.data.reference}/pay`,
@@ -190,7 +230,7 @@ test("API successfully pays for a pending booking", async () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-user-id": "user-1",
+          Authorization: `Bearer ${attendee.token}`,
         },
         body: JSON.stringify({ outcome: "success" }),
       }
@@ -212,9 +252,29 @@ test("API keeps a booking pending when payment is declined", async () => {
 
   try {
     const { baseUrl } = server;
-    const { tier } = await createPublishedEvent(baseUrl);
 
-    const { body } = await createBooking(baseUrl, tier.id);
+    const organizer = await registerUser(
+      baseUrl,
+      "organizer@example.com",
+      "organizer"
+    );
+
+    const attendee = await registerUser(
+      baseUrl,
+      "attendee@example.com",
+      "attendee"
+    );
+
+    const { tier } = await createPublishedEvent(
+      baseUrl,
+      organizer.token
+    );
+
+    const { body } = await createBooking(
+      baseUrl,
+      tier.id,
+      attendee.token
+    );
 
     const paymentResponse = await fetch(
       `${baseUrl}/api/bookings/${body.data.reference}/pay`,
@@ -222,7 +282,7 @@ test("API keeps a booking pending when payment is declined", async () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-user-id": "user-1",
+          Authorization: `Bearer ${attendee.token}`,
         },
         body: JSON.stringify({ outcome: "declined" }),
       }
@@ -231,17 +291,16 @@ test("API keeps a booking pending when payment is declined", async () => {
     const paymentBody = await paymentResponse.json();
 
     assert.equal(paymentBody.error.code, "PAYMENT_DECLINED");
-
     assert.equal(paymentResponse.status, 402);
 
-    // The declined payment must not change the booking status.
+    // Retry after the declined payment.
     const retryResponse = await fetch(
       `${baseUrl}/api/bookings/${body.data.reference}/pay`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-user-id": "user-1",
+          Authorization: `Bearer ${attendee.token}`,
         },
         body: JSON.stringify({ outcome: "success" }),
       }
@@ -261,9 +320,35 @@ test("API prevents another user from paying for a booking", async () => {
 
   try {
     const { baseUrl } = server;
-    const { tier } = await createPublishedEvent(baseUrl);
 
-    const { body } = await createBooking(baseUrl, tier.id, "user-1");
+    const organizer = await registerUser(
+      baseUrl,
+      "organizer@example.com",
+      "organizer"
+    );
+
+    const attendee1 = await registerUser(
+      baseUrl,
+      "attendee1@example.com",
+      "attendee"
+    );
+
+    const attendee2 = await registerUser(
+      baseUrl,
+      "attendee2@example.com",
+      "attendee"
+    );
+
+    const { tier } = await createPublishedEvent(
+      baseUrl,
+      organizer.token
+    );
+
+    const { body } = await createBooking(
+      baseUrl,
+      tier.id,
+      attendee1.token
+    );
 
     const response = await fetch(
       `${baseUrl}/api/bookings/${body.data.reference}/pay`,
@@ -271,7 +356,7 @@ test("API prevents another user from paying for a booking", async () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-user-id": "user-2",
+          Authorization: `Bearer ${attendee2.token}`,
         },
         body: JSON.stringify({ outcome: "success" }),
       }
@@ -281,7 +366,6 @@ test("API prevents another user from paying for a booking", async () => {
 
     assert.equal(result.error.code, "FORBIDDEN");
     assert.equal(response.status, 403);
-    
   } finally {
     await server.close();
   }
@@ -292,15 +376,37 @@ test("API cancels a pending booking", async () => {
 
   try {
     const { baseUrl } = server;
-    const { tier } = await createPublishedEvent(baseUrl);
 
-    const { body } = await createBooking(baseUrl, tier.id);
+    const organizer = await registerUser(
+      baseUrl,
+      "organizer@example.com",
+      "organizer"
+    );
+
+    const attendee = await registerUser(
+      baseUrl,
+      "attendee@example.com",
+      "attendee"
+    );
+
+    const { tier } = await createPublishedEvent(
+      baseUrl,
+      organizer.token
+    );
+
+    const { body } = await createBooking(
+      baseUrl,
+      tier.id,
+      attendee.token
+    );
 
     const cancelResponse = await fetch(
       `${baseUrl}/api/bookings/${body.data.reference}/cancel`,
       {
         method: "POST",
-        headers: { "x-user-id": "user-1" },
+        headers: {
+          Authorization: `Bearer ${attendee.token}`,
+        },
       }
     );
 
@@ -326,6 +432,379 @@ test("API returns a consistent JSON error for an unknown route", async () => {
 
     assert.equal(body.error.code, "NOT_FOUND");
     assert.ok(body.error.message);
+  } finally {
+    await server.close();
+  }
+});
+
+test("API rejects event creation without an authentication token", async () => {
+  const server = await startTestServer();
+
+  try {
+    const response = await fetch(`${server.baseUrl}/api/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(eventDetails),
+    });
+
+    const result = await response.json();
+
+    assert.equal(response.status, 401);
+    assert.equal(result.error.code, "UNAUTHORIZED");
+  } finally {
+    await server.close();
+  }
+});
+
+test("API rejects event creation with an invalid authentication token", async () => {
+  const server = await startTestServer();
+
+  try {
+    const response = await fetch(`${server.baseUrl}/api/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer invalid-token-123",
+      },
+      body: JSON.stringify(eventDetails),
+    });
+
+    const result = await response.json();
+
+    assert.equal(response.status, 401);
+    assert.equal(result.error.code, "UNAUTHORIZED");
+  } finally {
+    await server.close();
+  }
+});
+
+test("API prevents an attendee from creating an event", async () => {
+  const server = await startTestServer();
+
+  try {
+    const { baseUrl } = server;
+
+    const attendee = await registerUser(
+      baseUrl,
+      "attendee-role@example.com",
+      "attendee"
+    );
+
+    const response = await fetch(`${baseUrl}/api/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${attendee.token}`,
+      },
+      body: JSON.stringify(eventDetails),
+    });
+
+    const result = await response.json();
+
+    assert.equal(response.status, 403);
+    assert.equal(result.error.code, "FORBIDDEN");
+  } finally {
+    await server.close();
+  }
+});
+
+test("API prevents an organizer from publishing another organizer's event", async () => {
+  const server = await startTestServer();
+
+  try {
+    const { baseUrl } = server;
+
+    const organizer1 = await registerUser(
+      baseUrl,
+      "organizer1@example.com",
+      "organizer"
+    );
+
+    const organizer2 = await registerUser(
+      baseUrl,
+      "organizer2@example.com",
+      "organizer"
+    );
+
+    const { event } = await createPublishedEvent(
+      baseUrl,
+      organizer1.token
+    );
+
+    const response = await fetch(
+      `${baseUrl}/api/events/${event.id}/publish`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${organizer2.token}`,
+        },
+      }
+    );
+
+    const result = await response.json();
+
+    assert.equal(response.status, 403);
+    assert.equal(result.error.code, "FORBIDDEN");
+  } finally {
+    await server.close();
+  }
+});
+
+test("API returns only the authenticated attendee's bookings", async () => {
+  const server = await startTestServer();
+
+  try {
+    const { baseUrl } = server;
+
+    const organizer = await registerUser(
+      baseUrl,
+      "organizer@example.com",
+      "organizer"
+    );
+
+    const attendee1 = await registerUser(
+      baseUrl,
+      "attendee1@example.com",
+      "attendee"
+    );
+
+    const attendee2 = await registerUser(
+      baseUrl,
+      "attendee2@example.com",
+      "attendee"
+    );
+
+    const { tier } = await createPublishedEvent(
+      baseUrl,
+      organizer.token
+    );
+
+    // Each attendee creates a separate booking.
+    const booking1 = await createBooking(
+      baseUrl,
+      tier.id,
+      attendee1.token
+    );
+
+    await createBooking(
+      baseUrl,
+      tier.id,
+      attendee2.token
+    );
+
+    // Attendee 1 retrieves their bookings.
+    const response = await fetch(`${baseUrl}/api/bookings`, {
+      headers: {
+        Authorization: `Bearer ${attendee1.token}`,
+      },
+    });
+
+    const result = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(result.count, 1);
+    assert.equal(result.data.length, 1);
+    assert.equal(
+      result.data[0].reference,
+      booking1.body.data.reference
+    );
+  } finally {
+    await server.close();
+  }
+});
+
+test("API retrieves a published event with its ticket tiers", async () => {
+  const server = await startTestServer();
+
+  try {
+    const { baseUrl } = server;
+
+    const organizer = await registerUser(
+      baseUrl,
+      "event-owner@example.com",
+      "organizer"
+    );
+
+    const { event, tier } = await createPublishedEvent(
+      baseUrl,
+      organizer.token
+    );
+
+    // Public event details should not require authentication.
+    const response = await fetch(
+      `${baseUrl}/api/events/${event.id}`
+    );
+
+    const result = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(result.data.id, event.id);
+    assert.equal(result.data.title, eventDetails.title);
+    assert.equal(result.data.tiers.length, 1);
+    assert.equal(result.data.tiers[0].id, tier.id);
+    assert.equal(result.data.tiers[0].name, tierDetails.name);
+  } finally {
+    await server.close();
+  }
+});
+
+test("API does not expose an unpublished event publicly", async () => {
+  const server = await startTestServer();
+
+  try {
+    const { baseUrl } = server;
+
+    const organizer = await registerUser(
+      baseUrl,
+      "draft-owner@example.com",
+      "organizer"
+    );
+
+    const response = await fetch(`${baseUrl}/api/events`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${organizer.token}`,
+      },
+      body: JSON.stringify(eventDetails),
+    });
+
+    const { data: event } = await response.json();
+
+    const detailResponse = await fetch(
+      `${baseUrl}/api/events/${event.id}`
+    );
+
+    const result = await detailResponse.json();
+
+    assert.equal(detailResponse.status, 404);
+    assert.equal(result.error.code, "NOT_FOUND");
+  } finally {
+    await server.close();
+  }
+});
+
+
+test("API allows an organizer to unpublish and republish their own event", async () => {
+  const server = await startTestServer();
+
+  try {
+    const { baseUrl } = server;
+
+    const organizer = await registerUser(
+      baseUrl,
+      "unpublish-owner@example.com",
+      "organizer"
+    );
+
+    const { event, tier } = await createPublishedEvent(
+      baseUrl,
+      organizer.token
+    );
+
+    // Unpublish the event.
+    const unpublishResponse = await fetch(
+      `${baseUrl}/api/events/${event.id}/unpublish`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${organizer.token}`,
+        },
+      }
+    );
+
+    const unpublished = await unpublishResponse.json();
+
+    assert.equal(unpublishResponse.status, 200);
+    assert.equal(unpublished.data.status, "draft");
+
+    // The public should no longer be able to retrieve it.
+    const hiddenResponse = await fetch(
+      `${baseUrl}/api/events/${event.id}`
+    );
+
+    assert.equal(hiddenResponse.status, 404);
+
+    // The organizer can publish it again.
+    const publishResponse = await fetch(
+      `${baseUrl}/api/events/${event.id}/publish`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${organizer.token}`,
+        },
+      }
+    );
+
+    const republished = await publishResponse.json();
+
+    assert.equal(publishResponse.status, 200);
+    assert.equal(republished.data.status, "published");
+
+    // The original ticket tier should still exist.
+    const visibleResponse = await fetch(
+      `${baseUrl}/api/events/${event.id}`
+    );
+
+    const visible = await visibleResponse.json();
+
+    assert.equal(visibleResponse.status, 200);
+    assert.equal(visible.data.tiers.length, 1);
+    assert.equal(visible.data.tiers[0].id, tier.id);
+  } finally {
+    await server.close();
+  }
+});
+
+test("API prevents another organizer from unpublishing an event", async () => {
+  const server = await startTestServer();
+
+  try {
+    const { baseUrl } = server;
+
+    const owner = await registerUser(
+      baseUrl,
+      "original-owner@example.com",
+      "organizer"
+    );
+
+    const anotherOrganizer = await registerUser(
+      baseUrl,
+      "another-owner@example.com",
+      "organizer"
+    );
+
+    const { event } = await createPublishedEvent(
+      baseUrl,
+      owner.token
+    );
+
+    const response = await fetch(
+      `${baseUrl}/api/events/${event.id}/unpublish`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${anotherOrganizer.token}`,
+        },
+      }
+    );
+
+    const result = await response.json();
+
+    assert.equal(response.status, 403);
+    assert.equal(result.error.code, "FORBIDDEN");
+
+    // The original owner's event must remain published.
+    const detailResponse = await fetch(
+      `${baseUrl}/api/events/${event.id}`
+    );
+
+    const detail = await detailResponse.json();
+
+    assert.equal(detailResponse.status, 200);
+    assert.equal(detail.data.status, "published");
   } finally {
     await server.close();
   }

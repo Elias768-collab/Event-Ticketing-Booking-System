@@ -4,6 +4,7 @@ import {
   createEvent as createDomainEvent,
   addTier as addDomainTier,
   publishEvent as publishDomainEvent,
+  unpublishEvent as unpublishDomainEvent,
   listEventSummaries,
   createPendingBooking as createDomainPendingBooking,
 } from "../domain/inventory.js";
@@ -11,14 +12,59 @@ import {
 // Create an isolated in-memory repository.
 export function createMemoryRepository() {
   const store = createStore();
+  const users = new Map();
+  const usersByEmail = new Map();
 
   return {
+    // -------------------------
+    // Users
+    // -------------------------
+
+    async createUser(user) {
+      const normalizedEmail = user.email.trim().toLowerCase();
+
+      if (usersByEmail.has(normalizedEmail)) {
+        throw new DomainError("EMAIL_TAKEN", "Email is already registered.");
+      }
+
+      const savedUser = {
+        id: user.id,
+        email: normalizedEmail,
+        passwordHash: user.passwordHash,
+        role: user.role,
+        createdAt: user.createdAt ?? new Date().toISOString(),
+      };
+
+      users.set(savedUser.id, savedUser);
+      usersByEmail.set(normalizedEmail, savedUser.id);
+
+      return { ...savedUser };
+    },
+
+    async findUserByEmail(email) {
+      const userId = usersByEmail.get(email.trim().toLowerCase());
+
+      return userId ? { ...users.get(userId) } : null;
+    },
+
+    async findUserById(userId) {
+      const user = users.get(userId);
+
+      return user ? { ...user } : null;
+    },
+
     // -------------------------
     // Events
     // -------------------------
 
-    async createEvent(details) {
-      return createDomainEvent(store, details);
+    async createEvent(details, organizerId = null) {
+      const event = createDomainEvent(store, details);
+
+      // Ownership is supplied by the authenticated application,
+      // never by the event details submitted by the client.
+      event.organizerId = organizerId;
+
+      return event;
     },
 
     async findEventById(eventId) {
@@ -29,9 +75,19 @@ export function createMemoryRepository() {
       return [...store.events.values()];
     },
 
+    async listEventsByOrganizerId(organizerId) {
+      return [...store.events.values()].filter(
+        (event) => event.organizerId === organizerId
+      );
+    },
+
     async publishEvent(eventId) {
       return publishDomainEvent(store, eventId);
     },
+
+    async unpublishEvent(eventId) {
+      return unpublishDomainEvent(store, eventId);
+},
 
     async listEventSummaries(options = {}) {
       return listEventSummaries(store, options);
@@ -67,8 +123,19 @@ export function createMemoryRepository() {
     },
 
     async createPendingBooking(tierId, quantity, userId) {
-          return createDomainPendingBooking(store, tierId, quantity, userId);
-        },
+      return createDomainPendingBooking(
+        store,
+        tierId,
+        quantity,
+        userId
+      );
+    },
+
+    async listBookingsByUserId(userId) {
+      return [...store.bookings.values()].filter(
+        (booking) => booking.userId === userId
+      );
+    },
 
     async cancelPendingBooking(bookingId) {
       const booking = store.bookings.get(bookingId);
@@ -98,10 +165,11 @@ export function createMemoryRepository() {
 
       return store.bookings.get(bookingId) ?? null;
     },
-    
+
     async saveBooking(booking) {
       store.bookings.set(booking.id, booking);
       store.bookingsByReference.set(booking.reference, booking.id);
+
       return booking;
     },
   };

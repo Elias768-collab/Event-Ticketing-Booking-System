@@ -5,9 +5,23 @@ import {
     createEvent as createDomainEvent,
     addTier as addDomainTier,
     publishEvent as publishDomainEvent,
+    unpublishEvent as unpublishDomainEvent,
     listEventSummaries,
     createPendingBooking as createDomainPendingBooking,
 } from "../domain/inventory.js";
+
+// Convert database user fields to the application's naming convention.
+function mapUser(row) {
+    if (!row) return null;
+
+    return {
+        id: row.id,
+        email: row.email,
+        passwordHash: row.password_hash,
+        role: row.role,
+        createdAt: row.created_at,
+    };
+}
 
 function mapEvent(row) {
     if (!row) return null;
@@ -19,6 +33,7 @@ function mapEvent(row) {
         venue: row.venue,
         date: row.date,
         status: row.status,
+        organizerId: row.organizer_id ?? null,
     };
 }
 
@@ -114,25 +129,107 @@ export function createSQLiteRepository(db) {
 
     return {
         // -------------------------
+        // Users
+        // -------------------------
+
+        async createUser(user) {
+            const email = user.email.trim().toLowerCase();
+
+            const existingUser = db.prepare(`
+                SELECT id FROM users
+                WHERE email = ?
+            `).get(email);
+
+            if (existingUser) {
+                throw new DomainError(
+                    "EMAIL_TAKEN",
+                    "Email is already registered."
+                );
+            }
+
+            try {
+                db.prepare(`
+                    INSERT INTO users (
+                        id,
+                        email,
+                        password_hash,
+                        role
+                    )
+                    VALUES (?, ?, ?, ?)
+                `).run(
+                    user.id,
+                    email,
+                    user.passwordHash,
+                    user.role
+                );
+            } catch (error) {
+                // Also handle a duplicate email caused by a concurrent signup.
+                if (error.code?.includes("CONSTRAINT")) {
+                    throw new DomainError(
+                        "EMAIL_TAKEN",
+                        "Email is already registered."
+                    );
+                }
+
+                throw error;
+            }
+
+            return mapUser(
+                db.prepare(
+                    "SELECT * FROM users WHERE id = ?"
+                ).get(user.id)
+            );
+        },
+
+        async findUserByEmail(email) {
+            const row = db.prepare(`
+                SELECT * FROM users
+                WHERE email = ?
+            `).get(email.trim().toLowerCase());
+
+            return mapUser(row);
+        },
+
+        async findUserById(userId) {
+            const row = db.prepare(`
+                SELECT * FROM users
+                WHERE id = ?
+            `).get(userId);
+
+            return mapUser(row);
+        },
+
+        // -------------------------
         // Events
         // -------------------------
 
-        async createEvent(details) {
+        async createEvent(details, organizerId = null) {
             const store = createStore();
             const event = createDomainEvent(store, details);
 
+            // Ownership comes from the authenticated application,
+            // not from client-submitted event details.
+            event.organizerId = organizerId;
+
             db.prepare(`
                 INSERT INTO events (
-                    id, title, city, venue, date, status
+                    id,
+                    title,
+                    city,
+                    venue,
+                    date,
+                    status,
+                    organizer_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
             `).run(
                 event.id,
                 event.title,
                 event.city,
                 event.venue,
                 event.date,
-                event.status
+                event.status,
+                organizerId
             );
 
             return event;
@@ -152,10 +249,31 @@ export function createSQLiteRepository(db) {
             ).all().map(mapEvent);
         },
 
+        async listEventsByOrganizerId(organizerId) {
+            return db.prepare(`
+                SELECT * FROM events
+                WHERE organizer_id = ?
+            `).all(organizerId).map(mapEvent);
+        },
+
         async publishEvent(eventId) {
             const store = getStoreForDomainOperations();
 
             const event = publishDomainEvent(store, eventId);
+
+            db.prepare(`
+                UPDATE events
+                SET status = ?
+                WHERE id = ?
+            `).run(event.status, eventId);
+
+            return event;
+        },
+
+        async unpublishEvent(eventId) {
+            const store = getStoreForDomainOperations();
+
+            const event = unpublishDomainEvent(store, eventId);
 
             db.prepare(`
                 UPDATE events
@@ -222,6 +340,7 @@ export function createSQLiteRepository(db) {
         // -------------------------
 
         async createBooking(booking) {
+            // Retain compatibility with older placeholder users.
             db.prepare(
                 "INSERT OR IGNORE INTO users (id) VALUES (?)"
             ).run(booking.userId);
@@ -243,7 +362,7 @@ export function createSQLiteRepository(db) {
                 );
             }
 
-            // Reuse existing domain validation.
+            // Reuse existing domain validation and booking creation.
             const store = createStore();
             store.tiers.set(tierId, mapTier(row));
 
@@ -254,11 +373,10 @@ export function createSQLiteRepository(db) {
                 userId
             );
 
-            // Begin a database transaction.
+            // Start a write transaction to prevent overselling.
             db.exec("BEGIN IMMEDIATE");
 
             try {
-                // Reserve tickets only if sufficient capacity remains.
                 const reservation = db.prepare(`
                     UPDATE ticket_tiers
                     SET sold = sold + ?
@@ -266,7 +384,6 @@ export function createSQLiteRepository(db) {
                     AND sold + ? <= capacity
                 `).run(quantity, tierId, quantity);
 
-                // Zero changed rows means the reservation failed.
                 if (reservation.changes === 0) {
                     throw new DomainError(
                         "SOLD_OUT",
@@ -274,12 +391,11 @@ export function createSQLiteRepository(db) {
                     );
                 }
 
-                // Ensure the user exists before inserting the booking.
+                // This does not overwrite an existing registered user.
                 db.prepare(
                     "INSERT OR IGNORE INTO users (id) VALUES (?)"
                 ).run(userId);
 
-                // Save the booking only after successfully reserving tickets.
                 insertBooking(booking);
 
                 db.exec("COMMIT");
@@ -291,65 +407,14 @@ export function createSQLiteRepository(db) {
             }
         },
 
-        async createPendingBooking(tierId, quantity, userId) {
-            const row = db.prepare(
-                "SELECT * FROM ticket_tiers WHERE id = ?"
-            ).get(tierId);
-
-            if (!row) {
-                throw new DomainError(
-                    "NOT_FOUND",
-                    "Ticket tier not found."
-                );
-            }
-
-            // Reuse existing domain validation.
-            const store = createStore();
-            store.tiers.set(tierId, mapTier(row));
-
-            const booking = createDomainPendingBooking(
-                store,
-                tierId,
-                quantity,
-                userId
-            );
-
-            // Begin a database transaction.
-            db.exec("BEGIN IMMEDIATE");
-            try {
-                // Reserve tickets only if sufficient capacity remains.
-                const reservation = db.prepare(`
-                    UPDATE ticket_tiers
-                    SET sold = sold + ?
-                    WHERE id = ?
-                    AND sold + ? <= capacity
-                `).run(quantity, tierId, quantity);
-
-                // Zero changed rows means the reservation failed.
-                if (reservation.changes === 0) {
-                    throw new DomainError(
-                        "SOLD_OUT",
-                        "Not enough tickets available."
-                    );
-                }
-
-                // Ensure the user exists before inserting the booking.
-                db.prepare(
-                    "INSERT OR IGNORE INTO users (id) VALUES (?)"
-                ).run(userId);
-
-                // Save the booking only after successfully reserving tickets.
-                insertBooking(booking);
-
-                db.exec("COMMIT");
-
-                return booking;
-            } catch (error) {
-                db.exec("ROLLBACK");
-                throw error;
-            }
+        async listBookingsByUserId(userId) {
+            return db.prepare(`
+                SELECT * FROM bookings
+                WHERE user_id = ?
+                ORDER BY created_at DESC
+            `).all(userId).map(mapBooking);
         },
-  
+
         async cancelPendingBooking(bookingId) {
             const booking = getBookingById(bookingId);
 

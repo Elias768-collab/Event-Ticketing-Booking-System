@@ -11,6 +11,8 @@ import { createBookingService } from "../services/bookingService.js";
 import { createMockPaymentGateway } from "../lib/mockPaymentGateway.js";
 import { registerEventRoutes } from "../routes/eventRoutes.js";
 import { registerBookingRoutes } from "../routes/bookingRoutes.js";
+import { createAuthService } from "../services/authService.js";
+import { registerAuthRoutes } from "../routes/auth.js";
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(
   new URL("../../public/", import.meta.url)
@@ -150,15 +152,21 @@ export function createApp({
   publicDir = DEFAULT_PUBLIC_DIR,
   repository = createMemoryRepository(),
   paymentGateway = createMockPaymentGateway(),
+  authSecret = process.env.JWT_SECRET,
 } = {}) {
+
   const eventService = createEventService(repository);
   const bookingService = createBookingService(
     repository,
     paymentGateway
   );
 
-  registerEventRoutes(router, eventService);
-  registerBookingRoutes(router, bookingService);
+  const authService = createAuthService(repository, authSecret);
+
+  registerAuthRoutes(router, authService);
+
+  registerEventRoutes(router, eventService, authService);
+  registerBookingRoutes(router, bookingService, authService);
 
   router.get("/health", () => ({
     status: 200,
@@ -230,6 +238,9 @@ export function createApp({
         INVALID_TRANSITION: 409,
         PAYMENT_DECLINED: 402,
         PAYMENT_ERROR: 502,
+        UNAUTHORIZED: 401,
+        INVALID_CREDENTIALS: 401,
+        EMAIL_TAKEN: 409,
       };
 
       const statusCode =
