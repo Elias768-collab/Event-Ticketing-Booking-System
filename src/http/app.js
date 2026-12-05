@@ -15,6 +15,10 @@ import { createAuthService } from "../services/authService.js";
 import { registerAuthRoutes } from "../routes/auth.js";
 import { createWaitlistService } from "../services/waitlistService.js";
 import { registerWaitlistRoutes } from "../routes/waitlistRoutes.js";
+import { createCheckinService } from "../services/checkinService.js";
+import { registerCheckinRoutes } from "../routes/checkinRoutes.js";
+import { applySecurityHeaders } from "./securityHeaders.js";
+import { createRateLimiter } from "../lib/rateLimit.js";
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(
   new URL("../../public/", import.meta.url)
@@ -154,7 +158,7 @@ export function createApp({
   publicDir = DEFAULT_PUBLIC_DIR,
   repository = createMemoryRepository(),
   paymentGateway = createMockPaymentGateway(),
-  authSecret = process.env.JWT_SECRET,
+  authSecret = process.env.JWT_SECRET,  ticketTokenSecret = process.env.TICKET_TOKEN_SECRET,
   waitlistService = createWaitlistService(repository)
 
 } = {}) {
@@ -162,16 +166,30 @@ export function createApp({
   const eventService = createEventService(repository);
   const bookingService = createBookingService(
     repository,
-    paymentGateway
+    paymentGateway,
+    { ticketTokenSecret }
   );
 
-  const authService = createAuthService(repository, authSecret);
+  const authService = createAuthService(
+    repository,
+    authSecret
+  );
+
+  const rateLimit = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 10,
+  });
+
+  const checkinService = createCheckinService(
+    repository,
+    ticketTokenSecret
+  );
 
   registerAuthRoutes(router, authService);
-
   registerEventRoutes(router, eventService, authService);
   registerBookingRoutes(router, bookingService, authService);
   registerWaitlistRoutes(router, waitlistService, authService);
+  registerCheckinRoutes(router, checkinService, authService);
 
   router.get("/health", () => ({
     status: 200,
@@ -181,9 +199,34 @@ export function createApp({
   const safePublicDir = path.resolve(publicDir);
 
   return async function app(req, res) {
+    applySecurityHeaders(res);
+
     try {
       const url = new URL(req.url, "http://localhost");
       const pathname = url.pathname;
+
+        if (
+        req.method === "POST" &&
+        (
+          pathname === "/api/checkin" ||
+          pathname === "/api/auth/login"
+        )
+      ) {
+        const result = rateLimit(
+          `${req.socket.remoteAddress}:${pathname}`
+        );
+
+        if (!result.allowed) {
+          res.setHeader("Retry-After", String(result.retryAfter));
+
+          return sendJson(res, 429, {
+            error: {
+              code: "RATE_LIMITED",
+              message: "Too many requests. Please try again later.",
+            },
+          });
+        }
+      }
 
       if (
         pathname === "/health" ||

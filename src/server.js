@@ -17,6 +17,15 @@ if (
   );
 }
 
+if (
+  typeof config.ticketTokenSecret !== "string" ||
+  config.ticketTokenSecret.length < 32
+) {
+  throw new Error(
+    "TICKET_TOKEN_SECRET is missing or too short. Configure a secret of at least 32 characters."
+  );
+}
+
 // Create the SQLite database connection.
 const db = createDatabase();
 
@@ -34,6 +43,7 @@ const maintenanceJob = createMaintenanceJob(
 const app = createApp({
   repository,
   authSecret: config.jwtSecret,
+  ticketTokenSecret: config.ticketTokenSecret,
   waitlistService
 });
 

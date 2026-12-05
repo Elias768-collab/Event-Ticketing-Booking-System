@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="VenueLink staff ticket check-in.">
+  <title>VenueLink | Staff Check-in</title>
+  <link rel="stylesheet" href="./css/styles.css">
+  <script src="./js/vendor/qr.js"></script>
+  <script type="module" src="./js/pages/checkin.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="./index.html">VenueLink</a>
+    <button id="logout-button" class="secondary-button" type="button">
+      Logout
+    </button>
+  </header>
+
+  <main class="container">
+    <section class="search-section" style="max-width: 650px; margin: 40px auto;">
+      <h1>Staff Ticket Check-in</h1>
+      <p>Scan an attendee's QR ticket to verify and check them in.</p>
+
+      <p id="checkin-message" role="status" aria-live="polite">
+        Ready to verify tickets.
+      </p>
+
+      <video
+        id="scanner-video"
+        autoplay
+        muted
+        playsinline
+        style="width: 100%; max-width: 480px; display: none;"
+      ></video>
+
+      <canvas id="scanner-canvas" hidden></canvas>
+
+      <div style="display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0;">
+        <button id="start-camera" class="button button-primary" type="button">
+          Start camera
+        </button>
+        <button id="stop-camera" class="button button-secondary" type="button">
+          Stop camera
+        </button>
+      </div>
+
+      <form id="manual-form">
+        <h2>Manual ticket verification</h2>
+        <label for="ticket-token">Ticket token</label>
+        <textarea
+          id="ticket-token"
+          rows="3"
+          required
+          style="width: 100%; margin: 10px 0;"
+          placeholder="Paste the ticket token here"
+        ></textarea>
+        <button class="button button-primary" type="submit">
+          Verify and check in
+        </button>
+      </form>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>VenueLink — Staff Check-in</p>
+  </footer>
+</body>
+</html>

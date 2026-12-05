@@ -339,3 +339,50 @@ I also learned how to connect a frontend application to a production API while k
 Build 8 extended the booking lifecycle beyond creating and paying for tickets. I learned how cancellation, refunds, waitlist offers and unpaid-booking expiry affect ticket inventory and must work together without releasing the same seats more than once.
 
 I also gained experience debugging a real database migration issue and a frontend availability calculation issue. The final implementation was verified through automated tests and manual browser checks.
+
+## Build 9 – QR Check-in, CI and Security
+
+### 1. Signed QR Tickets
+
+- **AI assistance:** Helped implement signed ticket tokens and QR code generation.
+- **Purpose:** Give attendees a verifiable digital ticket for event entry.
+- **Implementation:** Added HMAC-SHA256 ticket tokens containing booking identifiers. Generated QR code images for paid bookings and displayed them on the My Tickets page.
+- **My contribution:** Integrated the ticket data into the booking service and frontend, installed the QR generation dependency and verified that paid bookings display QR codes.
+
+### 2. Staff Check-in
+
+- **AI assistance:** Guided the implementation of the check-in service, protected API route and browser scanner.
+- **Purpose:** Allow authorized event staff to validate tickets and record attendee entry.
+- **Implementation:** Added a staff-only check-in endpoint, camera-based QR scanning, manual token entry and check-in records containing the staff ID and timestamp. Invalid, forged and repeated scans are rejected.
+- **My contribution:** Created a staff account through the trusted provisioning script, logged in through the browser and tested successful and repeated scans.
+
+### 3. Security Improvements
+
+- **AI assistance:** Helped implement application security headers and request rate limiting.
+- **Purpose:** Add basic protections to sensitive application endpoints.
+- **Implementation:** Added security response headers and rate limits for login and check-in requests. Added environment configuration for separate JWT and ticket-token secrets.
+- **My contribution:** Configured local secrets, tested the application and documented security considerations.
+
+### 4. Automated Testing and CI
+
+- **AI assistance:** Helped create tests for ticket verification and duplicate check-in protection and configure a GitHub Actions workflow.
+- **Purpose:** Detect regressions and automatically run tests when code is pushed or submitted through a pull request.
+- **Implementation:** Added tests for valid check-in, forged tokens, repeated scans and simultaneous scans. Configured GitHub Actions to install dependencies and run `npm test`.
+- **My contribution:** Ran the complete test suite locally and verified the browser check-in workflow.
+- **Verification:** All 122 automated tests passed locally, with 0 failures. The final GitHub Actions result is pending verification.
+
+### 5. Learning Outcomes
+
+- Understanding HMAC signing and signature verification.
+- Understanding how QR codes can carry verifiable ticket tokens.
+- Understanding why ticket tokens must be validated on the server.
+- Implementing role-protected staff operations.
+- Preventing duplicate check-ins through conditional repository updates.
+- Understanding basic security headers and request rate limiting.
+- Configuring automated testing with GitHub Actions.
+
+### 6. Reflection
+
+Build 9 extended the project from ticket booking into event entry management. I learned how to generate signed QR tickets, verify them on the server and prevent a ticket from being used for multiple check-ins.
+
+I also learned that staff account creation and event-level staff assignment are separate concerns. The current implementation provisions staff through a trusted CLI process, while organizer-managed invitations and event-specific staff permissions remain future enhancements.

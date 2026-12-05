@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS bookings (
         ),
     transaction_id TEXT UNIQUE,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        checked_in_at TEXT,
+        checked_in_by TEXT,
 
     FOREIGN KEY (tier_id)
         REFERENCES ticket_tiers(id),

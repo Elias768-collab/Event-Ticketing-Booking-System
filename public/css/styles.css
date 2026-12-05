@@ -658,3 +658,20 @@ select {
     padding: 18px;
   }
 }
+
+.ticket-qr-section {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  text-align: center;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+}
+
+.ticket-qr-image {
+  display: block;
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+  margin: 1rem auto;
+  background: white;
+}
