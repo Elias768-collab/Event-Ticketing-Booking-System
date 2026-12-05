@@ -2,6 +2,8 @@
 import { assertTransition } from "../domain/bookingStateMachine.js";
 import { calculateRefund } from "../domain/refundPolicy.js";
 import { DomainError } from "../domain/errors.js";
+import { createTicketToken } from "../lib/ticketToken.js";
+import QRCode from "qrcode";
 
 export function createBookingService(repository, paymentGateway, options = {}) {
   if (
@@ -23,6 +25,7 @@ export function createBookingService(repository, paymentGateway, options = {}) {
 
   const clock = options.clock ?? { now: () => new Date() };
   const bookingHoldMs = options.bookingHoldMs ?? 15 * 60 * 1000;
+  const ticketTokenSecret = options.ticketTokenSecret;
 
   async function findOwnedBooking(reference, userId) {
     if (typeof userId !== "string" || !userId.trim()) {
@@ -62,11 +65,20 @@ export function createBookingService(repository, paymentGateway, options = {}) {
             ? await repository.findEventById(tier.eventId)
             : null;
 
+          const ticketToken =
+            ticketTokenSecret &&
+            (booking.status === "paid" || booking.status === "checked_in")
+              ? createTicketToken(booking, ticketTokenSecret)
+              : null;
+
+          const qrCode = ticketToken
+            ? await QRCode.toDataURL(ticketToken)
+            : null;
+
           return {
             ...booking,
-            tier: tier
-              ? { id: tier.id, name: tier.name }
-              : null,
+            ticketToken,
+            qrCode,
             event: event
               ? {
                   id: event.id,

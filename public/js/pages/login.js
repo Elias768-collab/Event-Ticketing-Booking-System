@@ -28,9 +28,15 @@ signupButton.addEventListener("click", () => {
 });
 
 // Decide where the authenticated user should go.
+// Send each authenticated role to its correct dashboard.
 function redirectUser(user) {
   const returnTo = new URLSearchParams(window.location.search)
     .get("returnTo");
+
+  if (user.role === "staff") {
+    window.location.assign("./checkin.html");
+    return;
+  }
 
   if (user.role === "attendee") {
     if (returnTo?.startsWith("/event.html")) {

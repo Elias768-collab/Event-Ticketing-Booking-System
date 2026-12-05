@@ -71,6 +71,22 @@ function migrateDatabase(db) {
             `);
         }
 
+        // Check in Audit fields
+        if (!hasColumn(db, "bookings", "checked_in_at")) {
+            db.exec(`
+                ALTER TABLE bookings
+                ADD COLUMN checked_in_at TEXT
+            `);
+        }
+
+        if (!hasColumn(db, "bookings", "checked_in_by")) {
+            db.exec(`
+                ALTER TABLE bookings
+                ADD COLUMN checked_in_by TEXT
+            `);
+        }
+
+        // Waitlist table creation
         db.exec(`
             CREATE TABLE IF NOT EXISTS waitlist_entries (
                 id TEXT PRIMARY KEY,

@@ -429,5 +429,22 @@ export function createMemoryRepository() {
 
       return booking;
     },
+
+    async checkInBooking(bookingId, staffId, checkedInAt) {
+      const booking = store.bookings.get(bookingId);
+
+      if (!booking || booking.status !== "paid") {
+        throw new DomainError(
+          "ALREADY_CHECKED_IN",
+          "This ticket has already been checked in or is not eligible."
+        );
+      }
+
+      booking.status = "checked_in";
+      booking.checkedInAt = checkedInAt;
+      booking.checkedInBy = staffId;
+
+      return { ...booking };
+    },
   };
 }

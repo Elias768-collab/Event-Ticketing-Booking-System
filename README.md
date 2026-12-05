@@ -57,7 +57,7 @@ The project demonstrates practical backend development concepts, including:
 - Register and authenticate users.
 - Hash passwords using Node.js crypto.
 - Authenticate API requests using signed JWT bearer tokens.
-- Support attendee and organizer roles.
+- Support attendee, organizer and staff roles.
 - Protect routes using role-based authorization.
 - Enforce event and booking ownership.
 
@@ -90,6 +90,34 @@ The project demonstrates practical backend development concepts, including:
 - Prevent overselling when multiple customers attempt to reserve the last available ticket.
 - Provide a database seed script that skips seeding when event data already exists.
 
+### QR Tickets and Staff Check-in
+
+- Generate a signed HMAC-SHA256 ticket token for each paid booking.
+- Convert signed ticket tokens into QR code images.
+- Display QR tickets on the attendee's My Tickets page.
+- Provide a staff check-in page with camera scanning and manual token entry.
+- Verify ticket signatures before accepting check-in.
+- Reject forged tokens, invalid bookings and repeated scans.
+- Record the staff member and timestamp associated with a successful check-in.
+- Restrict the check-in API to authenticated staff accounts.
+
+Staff accounts are provisioned through a trusted command-line script using the
+application's existing password hashing utility. Public staff registration is
+disabled. Organizer-managed staff invitations and event-level staff assignments
+are planned for a future enhancement build.
+
+### Security and Continuous Integration
+
+- Apply security response headers.
+- Rate-limit login and ticket check-in requests.
+- Keep application secrets in environment variables.
+- Exclude `.env` and local database files from Git.
+- Configure GitHub Actions to install dependencies and run automated tests
+  on pushes and pull requests.
+
+See [`docs/security-checklist.md`](docs/security-checklist.md) for the security
+implementation checklist and remaining production considerations.
+
 ## Technology Stack
 
 - JavaScript (ES Modules)
@@ -100,7 +128,7 @@ The project demonstrates practical backend development concepts, including:
 - Node.js built-in test runner (`node:test`)
 - Git and GitHub
 
-No external npm dependencies are currently required.
+External dependencies: `qrcode` for QR generation and `jsqr` for browser-based QR scanning.
 
 ## Project Structure
 
@@ -118,11 +146,14 @@ event-ticketing-booking-system/
 │   │   └── styles.css
 │   ├── js/
 │   │   ├── pages/
+│   │   │   ├── checkin.js
 │   │   │   ├── event.js
 │   │   │   ├── home.js
 │   │   │   ├── login.js
 │   │   │   ├── organizer.js
 │   │   │   └── tickets.js
+│   │   ├── vendor/
+│   │   │   └── qr.js
 │   │   ├── api.js
 │   │   ├── mockData.js
 │   │   ├── session.js
@@ -132,7 +163,11 @@ event-ticketing-booking-system/
 │   ├── login.html
 │   ├── organizer.html
 │   └── tickets.html
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── scripts/
+│   └── create-staff.js
 ├── src/
 │   ├── db/
 │   ├── domain/
@@ -182,6 +217,17 @@ npm run seed
 ```
 
 The seed script creates sample event data when the database does not already contain events. If event data already exists, seeding is skipped to avoid duplicates.
+
+### Environment Configuration
+
+Copy `.env.example` to `.env` and configure two different secrets:
+
+```bash
+cp .env.example .env
+openssl rand -hex 32
+```
+
+Use one generated value for `JWT_SECRET` and a different generated value for `TICKET_TOKEN_SECRET` in `.env`. Never commit `.env` or share its contents.
 
 ### Start the Application
 
@@ -238,6 +284,7 @@ This demonstration creates a ticket tier with one available seat and sends 50 si
 | POST | `/api/waitlist` | Join a ticket-tier waitlist |
 | GET | `/api/waitlist/offers` | List the attendee's active waitlist offers |
 | POST | `/api/waitlist/offers/:offerId/accept` | Accept a waitlist offer |
+| POST | `/api/checkin` | Validate and check in a ticket using its signed QR token |
 
 See [`docs/api-examples.md`](docs/api-examples.md) for request examples and instructions for testing the endpoints with curl.
 
@@ -258,6 +305,9 @@ The automated test suite covers:
 - Booking state transitions.
 - HTTP routing and application behaviour.
 - SQLite inventory reservation.
+- Signed ticket token generation and verification.
+- Valid, forged, duplicate and simultaneous ticket check-in attempts.
+- Staff authorization and check-in workflows.
 - Concurrent booking attempts and overselling prevention.
 
 **Latest verification: 118 tests passing, 0 failures.**
@@ -362,3 +412,51 @@ Added configurable unpaid-booking holds and maintenance processing to expire pen
 Updated the attendee event and My Tickets pages to support waitlist registration, cancellation previews and active waitlist offers.
 
 **Verification:** 118 automated tests passed, with 0 failures. Manual browser checks verified booking, cancellation and refund behaviour, waitlist registration and duplicate-entry prevention.
+
+
+## Build 9 – QR Check-in, CI and Security
+
+### 1. Signed QR Tickets
+
+- **AI assistance:** Helped implement signed ticket tokens and QR code generation.
+- **Purpose:** Give attendees a verifiable digital ticket for event entry.
+- **Implementation:** Added HMAC-SHA256 ticket tokens containing booking identifiers. Generated QR code images for paid bookings and displayed them on the My Tickets page.
+- **My contribution:** Integrated the ticket data into the booking service and frontend, installed the QR generation dependency and verified that paid bookings display QR codes.
+
+### 2. Staff Check-in
+
+- **AI assistance:** Guided the implementation of the check-in service, protected API route and browser scanner.
+- **Purpose:** Allow authorized event staff to validate tickets and record attendee entry.
+- **Implementation:** Added a staff-only check-in endpoint, camera-based QR scanning, manual token entry and check-in records containing the staff ID and timestamp. Invalid, forged and repeated scans are rejected.
+- **My contribution:** Created a staff account through the trusted provisioning script, logged in through the browser and tested successful and repeated scans.
+
+### 3. Security Improvements
+
+- **AI assistance:** Helped implement application security headers and request rate limiting.
+- **Purpose:** Add basic protections to sensitive application endpoints.
+- **Implementation:** Added security response headers and rate limits for login and check-in requests. Added environment configuration for separate JWT and ticket-token secrets.
+- **My contribution:** Configured local secrets, tested the application and documented security considerations.
+
+### 4. Automated Testing and CI
+
+- **AI assistance:** Helped create tests for ticket verification and duplicate check-in protection and configure a GitHub Actions workflow.
+- **Purpose:** Detect regressions and automatically run tests when code is pushed or submitted through a pull request.
+- **Implementation:** Added tests for valid check-in, forged tokens, repeated scans and simultaneous scans. Configured GitHub Actions to install dependencies and run `npm test`.
+- **My contribution:** Ran the complete test suite locally and verified the browser check-in workflow.
+- **Verification:** All 122 automated tests passed locally, with 0 failures. The final GitHub Actions result is pending verification.
+
+### 5. Learning Outcomes
+
+- Understanding HMAC signing and signature verification.
+- Understanding how QR codes can carry verifiable ticket tokens.
+- Understanding why ticket tokens must be validated on the server.
+- Implementing role-protected staff operations.
+- Preventing duplicate check-ins through conditional repository updates.
+- Understanding basic security headers and request rate limiting.
+- Configuring automated testing with GitHub Actions.
+
+### 6. Reflection
+
+Build 9 extended the project from ticket booking into event entry management. I learned how to generate signed QR tickets, verify them on the server and prevent a ticket from being used for multiple check-ins.
+
+I also learned that staff account creation and event-level staff assignment are separate concerns. The current implementation provisions staff through a trusted CLI process, while organizer-managed invitations and event-specific staff permissions remain future enhancements.

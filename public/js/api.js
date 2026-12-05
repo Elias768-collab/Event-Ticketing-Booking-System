@@ -172,3 +172,11 @@ export function unpublishEvent(eventId) {
     { method: "POST" }
   );
 }
+
+// STAFF: Validate and check in a ticket.
+export function checkInTicket(token) {
+  return request("/api/checkin", {
+    method: "POST",
+    body: { token },
+  });
+}

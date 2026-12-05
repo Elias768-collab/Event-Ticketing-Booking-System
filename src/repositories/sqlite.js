@@ -65,6 +65,8 @@ function mapBooking(row) {
         createdAt: row.created_at,
         refundAmountCents: row.refund_amount_cents ?? 0,
         cancelledAt: row.cancelled_at ?? null,
+        checkedInAt: row.checked_in_at ?? null,
+        checkedInBy: row.checked_in_by ?? null,
     };
 }
 
@@ -888,6 +890,31 @@ export function createSQLiteRepository(db) {
 
             return booking;
         },
+
+        async checkInBooking(bookingId, staffId, checkedInAt) {
+            const result = db.prepare(`
+                UPDATE bookings
+                SET status = 'checked_in',
+                    checked_in_at = ?,
+                    checked_in_by = ?
+                WHERE id = ?
+                AND status = 'paid'
+            `).run(
+                checkedInAt,
+                staffId,
+                bookingId
+            );
+
+            if (result.changes !== 1) {
+                throw new DomainError(
+                    "ALREADY_CHECKED_IN",
+                    "This ticket has already been checked in or is not eligible."
+                );
+            }
+
+            return getBookingById(bookingId);
+        },
+
 
         // Close the connection when the application shuts down.
         close() {

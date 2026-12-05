@@ -176,6 +176,25 @@ function renderBooking(booking) {
     card.append(actions);
   }
 
+    // Display the signed QR ticket only for paid or checked-in bookings.
+  if (
+    (booking.status === "paid" || booking.status === "checked_in") &&
+    booking.qrCode
+  ) {
+    const qrSection = createElement("div", "ticket-qr-section");
+
+    qrSection.append(
+      createElement("h3", "ticket-detail", "Your Entry QR Code")
+    );
+
+    const qrImage = document.createElement("img");
+    qrImage.src = booking.qrCode;
+    qrImage.alt = "Ticket entry QR code";
+    qrImage.className = "ticket-qr-image";
+
+    qrSection.append(qrImage);
+    card.append(qrSection);
+  }
   return card;
 }
 
