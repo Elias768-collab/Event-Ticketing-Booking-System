@@ -278,3 +278,64 @@ The implementation was integrated and verified through local execution, automate
 Build 7 helped me understand that authentication is more than checking whether a user has logged in. The server must verify the user's identity, establish their role and enforce ownership before allowing access to protected resources.
 
 I also learned how to connect a frontend application to a production API while keeping identity and authorization decisions on the server rather than trusting information supplied by the browser.
+
+
+## Build 8 – Refunds, Waitlists and Booking Expiry
+
+### 1. Refund Policy and Cancellation Preview
+
+- **AI assistance:** Helped design and implement a time-based refund policy and cancellation preview workflow.
+- **Purpose:** Apply consistent refund rules when attendees cancel paid bookings.
+- **Implementation:** Added a refund policy module with 100%, 50% and 0% refund levels based on the time remaining before an event. Added a cancellation-preview endpoint and refund details to booking cancellation.
+- **My contribution:** Integrated the policy into the booking service, tested refund boundaries and verified the cancellation flow manually in the browser.
+
+### 2. Waitlist Management and Timed Offers
+
+- **AI assistance:** Guided the implementation of waitlist services, repository operations, API routes and attendee-facing functionality.
+- **Purpose:** Allow attendees to access tickets that become available after a booking is cancelled or an offer expires.
+- **Implementation:** Added FIFO waitlist entries, duplicate-entry protection, timed ticket offers, active-offer listing, offer acceptance and expiry handling. Updated both the in-memory and SQLite repositories.
+- **My contribution:** Integrated the routes and frontend interactions, ran automated tests and manually verified waitlist registration and duplicate-entry prevention.
+
+### 3. Unpaid Booking Expiry and Inventory Release
+
+- **AI assistance:** Helped implement configurable booking holds and maintenance processing for expired pending bookings.
+- **Purpose:** Prevent unpaid bookings from holding ticket inventory indefinitely.
+- **Implementation:** Added an injectable clock, configurable booking hold duration and maintenance jobs that expire pending bookings and release inventory safely.
+- **My contribution:** Integrated the maintenance logic and verified the relevant automated tests.
+
+### 4. Frontend Integration
+
+- **AI assistance:** Helped connect cancellation previews, refund confirmation and waitlist functionality to the attendee pages.
+- **Purpose:** Make the new booking lifecycle features available through the website.
+- **Implementation:** Updated the event page to support joining a waitlist when a ticket tier is sold out. Updated My Tickets to display bookings, preview cancellation refunds, cancel eligible bookings and display and accept active waitlist offers.
+- **My contribution:** Tested the flows in the browser and investigated a quantity-validation issue caused by the event API returning `capacity` and `sold` rather than `seatsLeft`. Corrected the availability calculation using `capacity - sold`.
+
+### 5. Database Migration and Debugging
+
+- **AI assistance:** Helped investigate a server startup failure caused by duplicate SQLite column additions.
+- **Purpose:** Ensure refund-related database migrations work with both existing and newly created databases.
+- **Implementation:** Removed unconditional refund-column `ALTER TABLE` statements from the schema and retained conditional column checks in the database migration logic.
+- **My contribution:** Applied the correction, restarted the server successfully and verified that the migration no longer failed.
+
+### 6. Testing and Verification
+
+- **AI assistance:** Helped design and troubleshoot tests for refund policies, cancellation, waitlist offers and maintenance behaviour.
+- **Purpose:** Verify the new booking lifecycle functionality and prevent regressions.
+- **My contribution:** Ran the complete automated suite and manually tested booking, cancellation, refund confirmation, waitlist registration and duplicate-entry prevention.
+- **Verification:** All 118 automated tests passed, with 0 failures.
+
+### Learning Outcomes
+
+- Understanding time-based refund calculations and boundary conditions.
+- Understanding how cancellation previews can separate user confirmation from the actual cancellation operation.
+- Implementing FIFO waitlist processing and time-limited offers.
+- Understanding how to release reserved inventory safely.
+- Using an injectable clock to make time-dependent behaviour testable.
+- Understanding safe database migrations for existing SQLite databases.
+- Connecting backend booking lifecycle features to browser-based attendee workflows.
+
+### Reflection
+
+Build 8 extended the booking lifecycle beyond creating and paying for tickets. I learned how cancellation, refunds, waitlist offers and unpaid-booking expiry affect ticket inventory and must work together without releasing the same seats more than once.
+
+I also gained experience debugging a real database migration issue and a frontend availability calculation issue. The final implementation was verified through automated tests and manual browser checks.

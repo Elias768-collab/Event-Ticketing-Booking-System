@@ -71,3 +71,38 @@ CREATE TABLE IF NOT EXISTS bookings (
     FOREIGN KEY (user_id)
         REFERENCES users(id)
 );
+
+--Attendees waiting for sold-out ticket tiers.
+CREATE TABLE IF NOT EXISTS waitlist_entries (
+    id TEXT PRIMARY KEY,
+    tier_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 10),
+    status TEXT NOT NULL DEFAULT 'waiting'
+        CHECK (status IN ('waiting', 'offered', 'accepted', 'removed')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (tier_id) REFERENCES ticket_tiers(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_waitlist_queue
+ON waitlist_entries(tier_id, status, created_at);
+
+--Temporary seat offers to waitlisted attendees.
+CREATE TABLE IF NOT EXISTS waitlist_offers (
+    id TEXT PRIMARY KEY,
+    waitlist_entry_id TEXT NOT NULL,
+    tier_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 10),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'accepted', 'expired')),
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (waitlist_entry_id) REFERENCES waitlist_entries(id),
+    FOREIGN KEY (tier_id) REFERENCES ticket_tiers(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_waitlist_offers_expiry
+ON waitlist_offers(status, expires_at);

@@ -131,29 +131,286 @@ export function createMemoryRepository() {
       );
     },
 
+
+    async listExpiredPendingBookings(cutoff) {
+      const cutoffTime = new Date(cutoff).getTime();
+
+      return [...store.bookings.values()]
+        .filter(
+          (booking) =>
+            booking.status === "pending" &&
+            booking.createdAt &&
+            new Date(booking.createdAt).getTime() <= cutoffTime
+        )
+        .map((booking) => ({ ...booking }));
+    },
+
     async listBookingsByUserId(userId) {
       return [...store.bookings.values()].filter(
         (booking) => booking.userId === userId
       );
     },
 
-    async cancelPendingBooking(bookingId) {
-      const booking = store.bookings.get(bookingId);
+        async cancelBookingAndReleaseSeats(
+          bookingId,
+          expectedStatus = "pending",
+          refundAmountCents = 0,
+          cancelledAt = new Date().toISOString()
+        ) {
+          const booking = store.bookings.get(bookingId);
 
-      if (!booking) {
-        throw new DomainError("NOT_FOUND", "Booking not found.");
-      }
+          if (!booking) {
+            throw new DomainError("NOT_FOUND", "Booking not found.");
+          }
 
-      const tier = store.tiers.get(booking.tierId);
+          if (booking.status !== expectedStatus) {
+            throw new DomainError(
+              "INVALID_TRANSITION",
+              "This booking can no longer be cancelled."
+            );
+          }
+
+          const tier = store.tiers.get(booking.tierId);
+
+          if (!tier) {
+            throw new DomainError("NOT_FOUND", "Ticket tier not found.");
+          }
+
+          // Change status before releasing seats.
+          booking.status = refundAmountCents > 0 ? "refunded" : "cancelled";
+          booking.refundAmountCents = refundAmountCents;
+          booking.cancelledAt = cancelledAt;
+
+          tier.sold -= booking.quantity;
+
+          return { ...booking };
+        },
+
+        async cancelPendingBooking(bookingId) {
+          return this.cancelBookingAndReleaseSeats(bookingId);
+        },
+
+     // -------------------------
+    // Waitlist
+    // -------------------------
+
+    async createWaitlistEntry(entry) {
+      const tier = store.tiers.get(entry.tierId);
 
       if (!tier) {
         throw new DomainError("NOT_FOUND", "Ticket tier not found.");
       }
 
-      tier.sold -= booking.quantity;
-      booking.status = "cancelled";
+      if (tier.sold < tier.capacity) {
+        throw new DomainError(
+          "NOT_SOLD_OUT",
+          "This ticket tier still has available seats."
+        );
+      }
 
-      return booking;
+      const duplicate = [...store.waitlists.values()].some(
+        (item) =>
+          item.tierId === entry.tierId &&
+          item.userId === entry.userId &&
+          ["waiting", "offered"].includes(item.status)
+      );
+
+      if (duplicate) {
+        throw new DomainError(
+          "ALREADY_ON_WAITLIST",
+          "You are already on this waitlist."
+        );
+      }
+
+      const savedEntry = {
+        ...entry,
+        status: "waiting",
+        createdAt: entry.createdAt ?? new Date().toISOString(),
+      };
+
+      store.waitlists.set(savedEntry.id, savedEntry);
+
+      return { ...savedEntry };
+    },
+
+    async listWaitingEntries(tierId) {
+      return [...store.waitlists.values()]
+        .filter(
+          (entry) =>
+            entry.tierId === tierId &&
+            entry.status === "waiting"
+        )
+        .sort(
+          (a, b) =>
+            new Date(a.createdAt) - new Date(b.createdAt)
+        )
+        .map((entry) => ({ ...entry }));
+    },
+
+    async createWaitlistOffer(offer, { reserveSeats = true } = {}) {
+      const entry = store.waitlists.get(offer.waitlistEntryId);
+      const tier = store.tiers.get(offer.tierId);
+
+      if (!entry || entry.status !== "waiting") {
+        throw new DomainError(
+          "INVALID_TRANSITION",
+          "Waitlist entry is no longer waiting."
+        );
+      }
+
+      if (
+        !tier ||
+        (reserveSeats && tier.capacity - tier.sold < offer.quantity)
+      ) {
+        throw new DomainError(
+          "SOLD_OUT",
+          "Not enough seats are available for this offer."
+        );
+      }
+
+      // Reserve seats only for the first offer.
+      // Passing an expired offer to another attendee keeps the existing reservation.
+      if (reserveSeats) {
+        if (tier.capacity - tier.sold < offer.quantity) {
+          throw new DomainError(
+            "SOLD_OUT",
+            "Not enough seats are available for this offer."
+          );
+        }
+
+        tier.sold += offer.quantity;
+      }
+
+      const savedOffer = {
+        ...offer,
+        status: "active",
+        createdAt: offer.createdAt ?? new Date().toISOString(),
+      };
+
+      entry.status = "offered";
+      store.waitlistOffers.set(savedOffer.id, savedOffer);
+
+      return { ...savedOffer };
+    },
+
+    async findWaitlistEntryById(entryId) {
+      const entry = store.waitlists.get(entryId);
+      return entry ? { ...entry } : null;
+    },
+
+    async listExpiredWaitlistOffers(now) {
+      return [...store.waitlistOffers.values()]
+        .filter(
+          (offer) =>
+            offer.status === "active" &&
+            new Date(offer.expiresAt).getTime() <= new Date(now).getTime()
+        )
+        .sort(
+          (a, b) =>
+            new Date(a.expiresAt).getTime() -
+            new Date(b.expiresAt).getTime()
+        )
+        .map((offer) => ({ ...offer }));
+    },
+
+
+    async findWaitlistOffer(offerId) {
+      const offer = store.waitlistOffers.get(offerId);
+      return offer ? { ...offer } : null;
+    },
+
+    async listActiveWaitlistOffers(userId) {
+      return [...store.waitlistOffers.values()]
+        .filter((offer) => {
+          const entry = store.waitlists.get(offer.waitlistEntryId);
+
+          return (
+            offer.status === "active" &&
+            entry &&
+            entry.userId === userId
+          );
+        })
+        .sort(
+          (a, b) =>
+            new Date(a.expiresAt).getTime() -
+            new Date(b.expiresAt).getTime()
+        )
+        .map((offer) => ({ ...offer }));
+    },
+
+    async updateWaitlistOffer(offerId, updates) {
+      const offer = store.waitlistOffers.get(offerId);
+
+      if (!offer) {
+        throw new DomainError("NOT_FOUND", "Waitlist offer not found.");
+      }
+
+      if (offer.status !== "active") {
+        throw new DomainError(
+          "INVALID_TRANSITION",
+          "This offer is no longer active."
+        );
+      }
+
+      Object.assign(offer, updates);
+
+      return { ...offer };
+    },
+
+    async updateWaitlistEntry(entryId, updates) {
+      const entry = store.waitlists.get(entryId);
+
+      if (!entry) {
+        throw new DomainError("NOT_FOUND", "Waitlist entry not found.");
+      }
+
+      Object.assign(entry, updates);
+
+      return { ...entry };
+    },
+
+    async acceptWaitlistOffer(offerId, booking) {
+      const offer = store.waitlistOffers.get(offerId);
+
+      if (!offer || offer.status !== "active") {
+        throw new DomainError(
+          "OFFER_EXPIRED",
+          "This waitlist offer is no longer active."
+        );
+      }
+
+      const entry = store.waitlists.get(offer.waitlistEntryId);
+
+      if (!entry || entry.status !== "offered") {
+        throw new DomainError(
+          "INVALID_TRANSITION",
+          "This waitlist entry cannot be accepted."
+        );
+      }
+
+      // Seats are already reserved. Do not increment tier.sold again.
+      offer.status = "accepted";
+      entry.status = "accepted";
+
+      store.bookings.set(booking.id, booking);
+      store.bookingsByReference.set(booking.reference, booking.id);
+
+      return { ...booking };
+    },
+
+    async releaseReservedSeats(tierId, quantity) {
+      const tier = store.tiers.get(tierId);
+
+      if (!tier || tier.sold < quantity) {
+        throw new DomainError(
+          "INVENTORY_ERROR",
+          "Could not release reserved seats."
+        );
+      }
+
+      tier.sold -= quantity;
+
+      return { ...tier };
     },
 
     async findBookingByReference(reference) {

@@ -1,8 +1,8 @@
 # Event Ticketing and Booking System
 
-A backend-focused event ticketing and booking system built with JavaScript and Node.js.
+VenueLink is an event ticketing and booking system built with JavaScript and Node.js, with a browser-based frontend and a SQLite-backed REST API.
 
-The system provides functionality for creating and managing events, publishing event listings, managing ticket inventory, searching events, booking tickets, processing mock payments, cancelling bookings and managing customer waitlists.
+The system supports attendee and organizer accounts, event creation and publishing, ticket inventory management, event discovery, bookings, mock payments, cancellations and refunds, timed waitlist offers, and automatic expiry of unpaid bookings.
 
 The project is being developed incrementally as a backend engineering capstone, with emphasis on data structures, algorithms, software architecture, database operations, concurrency and automated testing.
 
@@ -46,8 +46,35 @@ The project demonstrates practical backend development concepts, including:
 - Enforce booking ownership checks.
 
 ### Waitlist Management
-- Allow customers to join a ticket-tier waitlist.
-- Manage waitlist entries using a queue data structure.
+- Allow attendees to join a ticket-tier waitlist.
+- Prevent duplicate active waitlist entries.
+- Maintain FIFO waitlist order.
+- Create time-limited offers when tickets become available.
+- Allow attendees to accept active offers.
+- Expire unaccepted offers and offer released inventory to the next eligible attendee.
+
+### Authentication and Authorization
+- Register and authenticate users.
+- Hash passwords using Node.js crypto.
+- Authenticate API requests using signed JWT bearer tokens.
+- Support attendee and organizer roles.
+- Protect routes using role-based authorization.
+- Enforce event and booking ownership.
+
+### Cancellation and Refunds
+- Preview cancellation refunds before confirmation.
+- Apply time-based refund rules to paid bookings:
+  - 100% refund at least 7 days before the event.
+  - 50% refund at least 2 days before the event.
+  - 0% refund less than 2 days before the event.
+- Cancel pending bookings without a refund.
+- Release inventory when bookings are cancelled.
+- Prevent duplicate cancellation and inventory release.
+
+### Booking Expiry
+- Apply a configurable hold period to unpaid bookings.
+- Expire unpaid bookings and release their reserved inventory.
+- Process expiry safely to avoid releasing inventory more than once.
 
 ### Event Discovery
 - Search by event title and venue.
@@ -87,45 +114,37 @@ event-ticketing-booking-system/
 │   ├── ai-log.md
 │   └── api-examples.md
 ├── public/
-│   └── index.html
+│   ├── css/
+│   │   └── styles.css
+│   ├── js/
+│   │   ├── pages/
+│   │   │   ├── event.js
+│   │   │   ├── home.js
+│   │   │   ├── login.js
+│   │   │   ├── organizer.js
+│   │   │   └── tickets.js
+│   │   ├── api.js
+│   │   ├── mockData.js
+│   │   ├── session.js
+│   │   └── ui.js
+│   ├── event.html
+│   ├── index.html
+│   ├── login.html
+│   ├── organizer.html
+│   └── tickets.html
 ├── scripts/
-│   ├── benchmark-lookup.js
-│   ├── demo.js
-│   ├── seed.js
-│   └── oversell-demo.js
 ├── src/
-│   ├── config.js
 │   ├── db/
-│   │   ├── connection.js
-│   │   └── schema.sql
 │   ├── domain/
-│   │   ├── bookingStateMachine.js
-│   │   ├── errors.js
-│   │   ├── eventSearch.js
-│   │   ├── ids.js
-│   │   ├── inventory.js
-│   │   ├── sorting.js
-│   │   └── waitListQueue.js
 │   ├── http/
-│   │   ├── app.js
-│   │   └── router.js
+│   ├── jobs/
 │   ├── lib/
-│   │   └── mockPaymentGateway.js
 │   ├── repositories/
-│   │   ├── memory.js
-│   │   └── sqlite.js
 │   ├── routes/
-│   │   ├── bookingRoutes.js
-│   │   └── eventRoutes.js
 │   ├── services/
-│   │   ├── bookingService.js
-│   │   └── eventService.js
+│   ├── config.js
 │   └── server.js
 ├── test/
-│   ├── api.test.js
-│   ├── bookingService.test.js
-│   ├── oversell.test.js
-│   └── ...
 ├── .gitignore
 ├── package.json
 └── README.md
@@ -214,7 +233,11 @@ This demonstration creates a ticket tier with one available seat and sends 50 si
 | GET | `/api/events` | Search and filter events |
 | POST | `/api/bookings` | Create a booking |
 | POST | `/api/bookings/:reference/pay` | Pay for a booking |
-| POST | `/api/bookings/:reference/cancel` | Cancel a pending booking |
+| GET | `/api/bookings/:reference/cancellation-preview` | Preview cancellation and refund details |
+| POST | `/api/bookings/:reference/cancel` | Cancel a booking |
+| POST | `/api/waitlist` | Join a ticket-tier waitlist |
+| GET | `/api/waitlist/offers` | List the attendee's active waitlist offers |
+| POST | `/api/waitlist/offers/:offerId/accept` | Accept a waitlist offer |
 
 See [`docs/api-examples.md`](docs/api-examples.md) for request examples and instructions for testing the endpoints with curl.
 
@@ -237,7 +260,7 @@ The automated test suite covers:
 - SQLite inventory reservation.
 - Concurrent booking attempts and overselling prevention.
 
-**Latest verification: 72 tests passing, 0 failures.**
+**Latest verification: 118 tests passing, 0 failures.**
 
 ## Development Approach
 
@@ -299,14 +322,43 @@ The frontend includes:
 - Mock payment processing with successful and declined payment outcomes.
 - Local Storage persistence for mock events, inventory and bookings.
 
-The mock frontend currently operates independently of the production SQLite-backed API. Connecting the website to the existing backend and improving pending-booking recovery are planned for Build 7.
+The browser frontend is integrated with the production SQLite-backed REST API. Authentication, attendee and organizer workflows, booking management and event publishing are implemented.
 
-The existing backend regression suite remains green, with 72 tests passing and 0 failures.
+The existing backend regression suite remained green during frontend development.
 
 ## Important Implementation Notes
 
 - The production server uses the SQLite repository.
 - The in-memory repository remains available for isolated application tests.
 - Payments are simulated through a mock payment gateway. No real payment provider or card details are involved.
-- Booking ownership is currently identified through the `x-user-id` request header. Full authentication is a separate development concern.
+- Protected API requests use JWT bearer-token authentication. Attendee and organizer permissions are enforced on the server.
 - SQLite database files are generated locally and are not committed to the repository.
+
+
+### Build 7 – Authentication, Authorization and Frontend Integration
+**Completed.**
+
+Implemented user registration and login, password hashing, JWT authentication, attendee and organizer roles, protected routes and resource ownership checks.
+
+Connected the browser frontend to the production REST API. Added login and signup, My Tickets and Organizer Dashboard workflows, including event creation, ticket-tier management, publishing, unpublishing, booking and payment.
+
+**Verification:** 97 automated tests passed at the completion of Build 7.
+
+### Build 8 – Refunds, Waitlists and Booking Expiry
+**Implementation and verification completed.**
+
+Implemented time-based cancellation refund policies for paid bookings:
+
+- 100% refund at least 7 days before an event.
+- 50% refund at least 2 days before an event.
+- 0% refund less than 2 days before an event.
+
+Added cancellation previews, refund tracking and inventory release when paid bookings are cancelled.
+
+Implemented FIFO waitlist management with duplicate-entry protection, time-limited ticket offers, active-offer listing, offer acceptance and offer expiry.
+
+Added configurable unpaid-booking holds and maintenance processing to expire pending bookings and release reserved inventory safely.
+
+Updated the attendee event and My Tickets pages to support waitlist registration, cancellation previews and active waitlist offers.
+
+**Verification:** 118 automated tests passed, with 0 failures. Manual browser checks verified booking, cancellation and refund behaviour, waitlist registration and duplicate-entry prevention.

@@ -62,6 +62,9 @@ function mapBooking(row) {
         amountCents: row.amount_cents,
         status: row.status,
         transactionId: row.transaction_id,
+        createdAt: row.created_at,
+        refundAmountCents: row.refund_amount_cents ?? 0,
+        cancelledAt: row.cancelled_at ?? null,
     };
 }
 
@@ -100,8 +103,7 @@ export function createSQLiteRepository(db) {
         }
 
         return store;
-    }
-
+  }
     function insertBooking(booking) {
         db.prepare(`
             INSERT INTO bookings (
@@ -112,9 +114,10 @@ export function createSQLiteRepository(db) {
                 quantity,
                 amount_cents,
                 status,
-                transaction_id
+                transaction_id,
+                created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
             booking.id,
             booking.reference,
@@ -123,9 +126,11 @@ export function createSQLiteRepository(db) {
             booking.quantity,
             booking.amountCents,
             booking.status,
-            booking.transactionId
+            booking.transactionId,
+            booking.createdAt ?? new Date().toISOString()
         );
     }
+
 
     return {
         // -------------------------
@@ -407,6 +412,18 @@ export function createSQLiteRepository(db) {
             }
         },
 
+
+        async listExpiredPendingBookings(cutoff) {
+            return db.prepare(`
+                SELECT *
+                FROM bookings
+                WHERE status = 'pending'
+                AND created_at <= ?
+                ORDER BY created_at ASC
+            `).all(cutoff).map(mapBooking);
+        },
+
+
         async listBookingsByUserId(userId) {
             return db.prepare(`
                 SELECT * FROM bookings
@@ -415,20 +432,47 @@ export function createSQLiteRepository(db) {
             `).all(userId).map(mapBooking);
         },
 
-        async cancelPendingBooking(bookingId) {
-            const booking = getBookingById(bookingId);
-
-            if (!booking) {
-                throw new DomainError(
-                    "NOT_FOUND",
-                    "Booking not found."
-                );
-            }
-
+        async cancelBookingAndReleaseSeats(
+            bookingId,
+            expectedStatus = "pending",
+            refundAmountCents = 0,
+            cancelledAt = new Date().toISOString()
+        ) {
             db.exec("BEGIN IMMEDIATE");
 
             try {
-                db.prepare(`
+                const booking = getBookingById(bookingId);
+
+                if (!booking) {
+                    throw new DomainError(
+                        "NOT_FOUND",
+                        "Booking not found."
+                    );
+                }
+
+                // Compare-and-set: only the first request can change this status.
+                const update = db.prepare(`
+                    UPDATE bookings
+                    SET status = ?,
+                        refund_amount_cents = ?,
+                        cancelled_at = ?
+                    WHERE id = ? AND status = ?
+                `).run(
+                    refundAmountCents > 0 ? "refunded" : "cancelled",
+                    refundAmountCents,
+                    cancelledAt,
+                    bookingId,
+                    expectedStatus
+                );
+
+                if (update.changes !== 1) {
+                    throw new DomainError(
+                        "INVALID_TRANSITION",
+                        "This booking can no longer be cancelled."
+                    );
+                }
+
+                const release = db.prepare(`
                     UPDATE ticket_tiers
                     SET sold = sold - ?
                     WHERE id = ? AND sold >= ?
@@ -438,19 +482,24 @@ export function createSQLiteRepository(db) {
                     booking.quantity
                 );
 
-                db.prepare(`
-                    UPDATE bookings
-                    SET status = ?
-                    WHERE id = ? AND status = ?
-                `).run("cancelled", bookingId, "pending");
+                if (release.changes !== 1) {
+                    throw new DomainError(
+                        "INVENTORY_ERROR",
+                        "Could not release the reserved tickets."
+                    );
+                }
 
                 db.exec("COMMIT");
+
+                return getBookingById(bookingId);
             } catch (error) {
                 db.exec("ROLLBACK");
                 throw error;
             }
+        },
 
-            return getBookingById(bookingId);
+        async cancelPendingBooking(bookingId) {
+            return this.cancelBookingAndReleaseSeats(bookingId);
         },
 
         async findBookingByReference(reference) {
@@ -459,6 +508,364 @@ export function createSQLiteRepository(db) {
             ).get(reference);
 
             return mapBooking(row);
+        },
+
+                // -------------------------
+        // Waitlist
+        // -------------------------
+
+        async createWaitlistEntry(entry) {
+            db.exec("BEGIN IMMEDIATE");
+
+            try {
+                const tier = db.prepare(
+                    "SELECT * FROM ticket_tiers WHERE id = ?"
+                ).get(entry.tierId);
+
+                if (!tier) {
+                    throw new DomainError("NOT_FOUND", "Ticket tier not found.");
+                }
+
+                if (tier.sold < tier.capacity) {
+                    throw new DomainError(
+                        "NOT_SOLD_OUT",
+                        "This ticket tier still has available seats."
+                    );
+                }
+
+                const duplicate = db.prepare(`
+                    SELECT id FROM waitlist_entries
+                    WHERE tier_id = ?
+                    AND user_id = ?
+                    AND status IN ('waiting', 'offered')
+                `).get(entry.tierId, entry.userId);
+
+                if (duplicate) {
+                    throw new DomainError(
+                        "ALREADY_ON_WAITLIST",
+                        "You are already on this waitlist."
+                    );
+                }
+
+                db.prepare(
+                    "INSERT OR IGNORE INTO users (id) VALUES (?)"
+                ).run(entry.userId);
+
+                db.prepare(`
+                    INSERT INTO waitlist_entries (
+                        id, tier_id, user_id, quantity, status, created_at
+                    )
+                    VALUES (?, ?, ?, ?, 'waiting', ?)
+                `).run(
+                    entry.id,
+                    entry.tierId,
+                    entry.userId,
+                    entry.quantity,
+                    entry.createdAt ?? new Date().toISOString()
+                );
+
+                db.exec("COMMIT");
+
+                return { ...entry, status: "waiting" };
+            } catch (error) {
+                db.exec("ROLLBACK");
+                throw error;
+            }
+        },
+
+        async listWaitingEntries(tierId) {
+            return db.prepare(`
+                SELECT
+                    id,
+                    tier_id AS tierId,
+                    user_id AS userId,
+                    quantity,
+                    status,
+                    created_at AS createdAt
+                FROM waitlist_entries
+                WHERE tier_id = ? AND status = 'waiting'
+                ORDER BY created_at ASC, rowid ASC
+            `).all(tierId);
+        },
+
+        async createWaitlistOffer(offer, { reserveSeats = true } = {}) {
+            db.exec("BEGIN IMMEDIATE");
+
+            try {
+                const entry = db.prepare(
+                    "SELECT * FROM waitlist_entries WHERE id = ?"
+                ).get(offer.waitlistEntryId);
+
+                if (!entry || entry.status !== "waiting") {
+                    throw new DomainError(
+                        "INVALID_TRANSITION",
+                        "Waitlist entry is no longer waiting."
+                    );
+                }
+
+                const tier = db.prepare(
+                    "SELECT * FROM ticket_tiers WHERE id = ?"
+                ).get(offer.tierId);
+
+                if (!tier) {
+                    throw new DomainError("NOT_FOUND", "Ticket tier not found.");
+                }
+
+                if (reserveSeats) {
+                    const reservation = db.prepare(`
+                        UPDATE ticket_tiers
+                        SET sold = sold + ?
+                        WHERE id = ?
+                        AND sold + ? <= capacity
+                    `).run(offer.quantity, offer.tierId, offer.quantity);
+
+                    if (reservation.changes !== 1) {
+                        throw new DomainError(
+                            "SOLD_OUT",
+                            "Not enough seats are available for this offer."
+                        );
+                    }
+                }
+
+                db.prepare(`
+                    INSERT INTO waitlist_offers (
+                        id, waitlist_entry_id, tier_id, quantity,
+                        status, expires_at, created_at
+                    )
+                    VALUES (?, ?, ?, ?, 'active', ?, ?)
+                `).run(
+                    offer.id,
+                    offer.waitlistEntryId,
+                    offer.tierId,
+                    offer.quantity,
+                    offer.expiresAt,
+                    offer.createdAt ?? new Date().toISOString()
+                );
+
+                db.prepare(`
+                    UPDATE waitlist_entries
+                    SET status = 'offered'
+                    WHERE id = ? AND status = 'waiting'
+                `).run(offer.waitlistEntryId);
+
+                db.exec("COMMIT");
+
+                return { ...offer, status: "active" };
+            } catch (error) {
+                db.exec("ROLLBACK");
+                throw error;
+            }
+        },
+
+
+        async findWaitlistEntryById(entryId) {
+        const row = db.prepare(`
+            SELECT
+            id,
+            tier_id AS tierId,
+            user_id AS userId,
+            quantity,
+            status,
+            created_at AS createdAt
+            FROM waitlist_entries
+            WHERE id = ?
+        `).get(entryId);
+
+        return row ?? null;
+        },
+
+        async listExpiredWaitlistOffers(now) {
+        return db.prepare(`
+            SELECT
+            id,
+            waitlist_entry_id AS waitlistEntryId,
+            tier_id AS tierId,
+            quantity,
+            status,
+            expires_at AS expiresAt,
+            created_at AS createdAt
+            FROM waitlist_offers
+            WHERE status = 'active'
+            AND expires_at <= ?
+            ORDER BY expires_at ASC, created_at ASC
+        `).all(now);
+        },
+
+
+        async findWaitlistOffer(offerId) {
+            const row = db.prepare(
+                "SELECT * FROM waitlist_offers WHERE id = ?"
+            ).get(offerId);
+
+            if (!row) return null;
+
+            return {
+                id: row.id,
+                waitlistEntryId: row.waitlist_entry_id,
+                tierId: row.tier_id,
+                quantity: row.quantity,
+                status: row.status,
+                expiresAt: row.expires_at,
+                createdAt: row.created_at,
+            };
+        },
+
+        async listActiveWaitlistOffers(userId) {
+            return db.prepare(`
+                SELECT
+                    offers.id,
+                    offers.waitlist_entry_id AS waitlistEntryId,
+                    offers.tier_id AS tierId,
+                    offers.quantity,
+                    offers.status,
+                    offers.expires_at AS expiresAt,
+                    offers.created_at AS createdAt
+                FROM waitlist_offers AS offers
+                JOIN waitlist_entries AS entries
+                    ON entries.id = offers.waitlist_entry_id
+                WHERE entries.user_id = ?
+                    AND offers.status = 'active'
+                ORDER BY offers.expires_at ASC
+            `).all(userId);
+        },
+
+        async updateWaitlistOffer(offerId, updates) {
+            const allowed = {
+                status: "status",
+                expiresAt: "expires_at",
+            };
+
+            const fields = Object.keys(updates).filter(
+                (key) => allowed[key]
+            );
+
+            if (fields.length === 0) {
+                return this.findWaitlistOffer(offerId);
+            }
+
+            const assignments = fields.map(
+                (key) => `${allowed[key]} = ?`
+            ).join(", ");
+
+            const values = fields.map((key) => updates[key]);
+
+            const result = db.prepare(`
+                UPDATE waitlist_offers
+                SET ${assignments}
+                WHERE id = ? AND status = 'active'
+            `).run(...values, offerId);
+
+            if (result.changes !== 1) {
+                throw new DomainError(
+                    "INVALID_TRANSITION",
+                    "This offer is no longer active."
+                );
+            }
+
+            return this.findWaitlistOffer(offerId);
+        },
+
+        async updateWaitlistEntry(entryId, updates) {
+            const allowedStatuses = [
+                "waiting",
+                "offered",
+                "accepted",
+                "removed",
+            ];
+
+            if (!allowedStatuses.includes(updates.status)) {
+                throw new DomainError(
+                    "VALIDATION",
+                    "Invalid waitlist entry status."
+                );
+            }
+
+            const result = db.prepare(`
+                UPDATE waitlist_entries
+                SET status = ?
+                WHERE id = ?
+            `).run(updates.status, entryId);
+
+            if (result.changes !== 1) {
+                throw new DomainError(
+                    "NOT_FOUND",
+                    "Waitlist entry not found."
+                );
+            }
+
+            return db.prepare(
+                "SELECT * FROM waitlist_entries WHERE id = ?"
+            ).get(entryId);
+        },
+
+        async acceptWaitlistOffer(offerId, booking) {
+            db.exec("BEGIN IMMEDIATE");
+
+            try {
+                const offer = db.prepare(`
+                    SELECT * FROM waitlist_offers
+                    WHERE id = ? AND status = 'active'
+                `).get(offerId);
+
+                if (!offer) {
+                    throw new DomainError(
+                        "OFFER_EXPIRED",
+                        "This waitlist offer is no longer active."
+                    );
+                }
+
+                const entry = db.prepare(`
+                    SELECT * FROM waitlist_entries
+                    WHERE id = ? AND status = 'offered'
+                `).get(offer.waitlist_entry_id);
+
+                if (!entry) {
+                    throw new DomainError(
+                        "INVALID_TRANSITION",
+                        "This waitlist entry cannot be accepted."
+                    );
+                }
+
+                db.prepare(`
+                    UPDATE waitlist_offers
+                    SET status = 'accepted'
+                    WHERE id = ? AND status = 'active'
+                `).run(offerId);
+
+                db.prepare(`
+                    UPDATE waitlist_entries
+                    SET status = 'accepted'
+                    WHERE id = ? AND status = 'offered'
+                `).run(entry.id);
+
+                // The seats were already reserved when the offer was created.
+                // Do not increment ticket_tiers.sold again.
+                insertBooking(booking);
+
+                db.exec("COMMIT");
+
+                return booking;
+            } catch (error) {
+                db.exec("ROLLBACK");
+                throw error;
+            }
+        },
+
+        async releaseReservedSeats(tierId, quantity) {
+            const result = db.prepare(`
+                UPDATE ticket_tiers
+                SET sold = sold - ?
+                WHERE id = ? AND sold >= ?
+            `).run(quantity, tierId, quantity);
+
+            if (result.changes !== 1) {
+                throw new DomainError(
+                    "INVENTORY_ERROR",
+                    "Could not release reserved seats."
+                );
+            }
+
+            return this.findTierById(tierId);
         },
 
         async saveBooking(booking) {

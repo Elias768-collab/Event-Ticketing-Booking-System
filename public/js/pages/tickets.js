@@ -2,6 +2,9 @@ import {
   listMyBookings,
   pay,
   cancelBooking,
+  previewCancellation,
+  listMyWaitlistOffers,
+  acceptWaitlistOffer,
 } from "../api.js";
 
 import {
@@ -13,13 +16,14 @@ const ticketsList = document.querySelector("#tickets-list");
 const ticketsMessage = document.querySelector("#tickets-message");
 const logoutButton = document.querySelector("#logout-button");
 
+let countdownInterval = null;
+let countdownNodes = [];
+
 // Create elements using textContent to avoid inserting unsafe HTML.
 function createElement(tag, className, text = "") {
   const node = document.createElement(tag);
 
-  if (className) {
-    node.className = className;
-  }
+  if (className) node.className = className;
 
   node.textContent = text;
 
@@ -91,32 +95,36 @@ function renderBooking(booking) {
     )
   );
 
-  if (booking.status === "pending") {
+  if (booking.status === "pending" || booking.status === "paid") {
     const actions = createElement("div", "ticket-actions");
 
-    const payButton = createElement(
-      "button",
-      "primary-button",
-      "Pay now"
-    );
+    if (booking.status === "pending") {
+      const payButton = createElement(
+        "button",
+        "primary-button",
+        "Pay now"
+      );
 
-    payButton.type = "button";
+      payButton.type = "button";
 
-    payButton.addEventListener("click", async () => {
-      payButton.disabled = true;
-      payButton.textContent = "Processing...";
+      payButton.addEventListener("click", async () => {
+        payButton.disabled = true;
+        payButton.textContent = "Processing...";
 
-      try {
-        await pay(booking.reference);
-        await loadBookings();
-      } catch (error) {
-        ticketsMessage.textContent =
-          error.message || "Payment could not be completed.";
+        try {
+          await pay(booking.reference);
+          await loadBookings();
+        } catch (error) {
+          ticketsMessage.textContent =
+            error.message || "Payment could not be completed.";
 
-        payButton.disabled = false;
-        payButton.textContent = "Try payment again";
-      }
-    });
+          payButton.disabled = false;
+          payButton.textContent = "Try payment again";
+        }
+      });
+
+      actions.append(payButton);
+    }
 
     const cancelButton = createElement(
       "button",
@@ -128,9 +136,31 @@ function renderBooking(booking) {
 
     cancelButton.addEventListener("click", async () => {
       cancelButton.disabled = true;
-      cancelButton.textContent = "Cancelling...";
+      cancelButton.textContent = "Checking refund...";
 
       try {
+        const response = await previewCancellation(booking.reference);
+        const preview = response.data;
+
+        const refundAmount = formatPrice(
+          preview.refundAmountCents
+        );
+
+        const confirmed = window.confirm(
+          `Cancel this booking?\n\n` +
+          `Refund percentage: ${preview.refundPercentage}%\n` +
+          `Refund amount: ${refundAmount}\n\n` +
+          `Your reserved seats will be released.`
+        );
+
+        if (!confirmed) {
+          cancelButton.disabled = false;
+          cancelButton.textContent = "Cancel booking";
+          return;
+        }
+
+        cancelButton.textContent = "Cancelling...";
+
         await cancelBooking(booking.reference);
         await loadBookings();
       } catch (error) {
@@ -142,9 +172,99 @@ function renderBooking(booking) {
       }
     });
 
-    actions.append(payButton, cancelButton);
+    actions.append(cancelButton);
     card.append(actions);
   }
+
+  return card;
+}
+
+function updateCountdowns() {
+  const now = Date.now();
+
+  for (const item of countdownNodes) {
+    const remaining = item.expiresAt - now;
+
+    if (remaining <= 0) {
+      item.node.textContent = "Offer expired";
+      item.button.disabled = true;
+      item.button.textContent = "Expired";
+      continue;
+    }
+
+    const totalSeconds = Math.floor(remaining / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+
+    item.node.textContent =
+      `Time remaining: ${minutes}:${String(seconds).padStart(2, "0")}`;
+  }
+}
+
+function renderOffer(offer) {
+  const card = createElement("article", "ticket-card");
+
+  const expiresAt = new Date(offer.expiresAt).getTime();
+
+  card.append(
+    createElement("h2", "ticket-title", "You have a ticket offer"),
+    createElement(
+      "p",
+      "ticket-detail",
+      `Quantity offered: ${offer.quantity}`
+    ),
+    createElement(
+      "p",
+      "ticket-detail",
+      `Offer ID: ${offer.id}`
+    )
+  );
+
+  const countdown = createElement(
+    "p",
+    "ticket-detail",
+    "Calculating time..."
+  );
+
+  const acceptButton = createElement(
+    "button",
+    "primary-button",
+    "Accept offer"
+  );
+
+  acceptButton.type = "button";
+
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+    countdown.textContent = "Offer expired";
+    acceptButton.disabled = true;
+    acceptButton.textContent = "Expired";
+  } else {
+    countdownNodes.push({
+      node: countdown,
+      button: acceptButton,
+      expiresAt,
+    });
+  }
+
+  acceptButton.addEventListener("click", async () => {
+    acceptButton.disabled = true;
+    acceptButton.textContent = "Accepting...";
+
+    try {
+      await acceptWaitlistOffer(offer.id);
+      ticketsMessage.textContent =
+        "Waitlist offer accepted. Your booking has been created.";
+      await loadBookings();
+    } catch (error) {
+      ticketsMessage.textContent =
+        error.message || "Unable to accept this offer.";
+
+      acceptButton.disabled = false;
+      acceptButton.textContent = "Accept offer";
+    }
+  });
+
+  card.append(countdown, acceptButton);
 
   return card;
 }
@@ -153,19 +273,47 @@ async function loadBookings() {
   ticketsMessage.textContent = "Loading your tickets...";
   ticketsList.replaceChildren();
 
-  try {
-    const response = await listMyBookings();
-    const bookings = response.data || [];
+  countdownNodes = [];
 
-    if (bookings.length === 0) {
-      ticketsMessage.textContent = "You don't have any bookings yet.";
+  if (countdownInterval) {
+    clearInterval(countdownInterval);
+    countdownInterval = null;
+  }
+
+  try {
+    const [bookingResponse, offerResponse] = await Promise.all([
+      listMyBookings(),
+      listMyWaitlistOffers(),
+    ]);
+
+    const bookings = bookingResponse.data || [];
+    const offers = offerResponse.data || [];
+
+    if (bookings.length === 0 && offers.length === 0) {
+      ticketsMessage.textContent =
+        "You don't have any bookings or active waitlist offers.";
       return;
     }
 
-    ticketsMessage.textContent = `You have ${bookings.length} booking(s).`;
+    ticketsMessage.textContent =
+      `${bookings.length} booking(s), ${offers.length} active waitlist offer(s).`;
 
     for (const booking of bookings) {
       ticketsList.append(renderBooking(booking));
+    }
+
+    if (offers.length > 0) {
+      ticketsList.append(
+        createElement("h2", "section-title", "Your Waitlist Offers")
+      );
+
+      for (const offer of offers) {
+        ticketsList.append(renderOffer(offer));
+      }
+
+      updateCountdowns();
+
+      countdownInterval = setInterval(updateCountdowns, 1000);
     }
   } catch (error) {
     ticketsMessage.textContent =

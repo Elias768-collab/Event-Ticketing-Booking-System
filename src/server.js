@@ -5,6 +5,8 @@ import { createApp } from "./http/app.js";
 import { config } from "./config.js";
 import { createDatabase } from "./db/connection.js";
 import { createSQLiteRepository } from "./repositories/sqlite.js";
+import { createWaitlistService } from "./services/waitlistService.js";
+import { createMaintenanceJob } from "./jobs/maintenance.js";
 
 if (
   typeof config.jwtSecret !== "string" ||
@@ -21,10 +23,18 @@ const db = createDatabase();
 // Create the SQLite repository.
 const repository = createSQLiteRepository(db);
 
+const waitlistService = createWaitlistService(repository);
+
+const maintenanceJob = createMaintenanceJob(
+  repository,
+  waitlistService
+);
+
 // Pass the SQLite repository into the application.
 const app = createApp({
   repository,
   authSecret: config.jwtSecret,
+  waitlistService
 });
 
 // Create the HTTP server.
@@ -36,11 +46,15 @@ server.listen(config.port, () => {
         `Event Ticketing System running at http://localhost:${config.port}`
     );
 
+    maintenanceJob.start();
+    console.log("Booking and waitlist maintenance job started.");
+
     console.log("Database: SQLite");
 });
 
 // Gracefully shut down the server and database connection.
 function shutdown() {
+  maintenanceJob.stop();
     console.log("\nShutting down server...");
 
     server.close((error) => {

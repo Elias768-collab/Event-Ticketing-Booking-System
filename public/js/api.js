@@ -112,6 +112,31 @@ export function cancelBooking(reference) {
   );
 }
 
+// Attendee's operation
+export function previewCancellation(reference) {
+  return request(
+    `/api/bookings/${encodeURIComponent(reference)}/cancellation-preview`
+  );
+}
+
+export function joinWaitlist(details) {
+  return request("/api/waitlist", {
+    method: "POST",
+    body: details,
+  });
+}
+
+export function listMyWaitlistOffers() {
+  return request("/api/waitlist/offers");
+}
+
+export function acceptWaitlistOffer(offerId) {
+  return request(
+    `/api/waitlist/offers/${encodeURIComponent(offerId)}/accept`,
+    { method: "POST" }
+  );
+}
+
 // Organizer operations.
 export function listMyEvents() {
   return request("/api/events/mine");

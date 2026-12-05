@@ -8,7 +8,8 @@ export function createStore() {
         tiers: new Map(),
         bookings: new Map(),
         bookingsByReference: new Map(),
-        waitlists: new Map()
+        waitlists: new Map(),
+        waitlistOffers: new Map(),
     };
 }
 // Ensuring the date is a valid one
@@ -234,6 +235,7 @@ export function createPendingBooking(store, tierId, quantity, userId) {
     amountCents: tier.priceCents * quantity,
     status: "pending",
     transactionId: null,
+    createdAt: new Date().toISOString()
   };
 
   // Reserve tickets while payment is pending.

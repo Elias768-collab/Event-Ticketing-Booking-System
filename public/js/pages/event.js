@@ -3,6 +3,7 @@ import {
   getEvent,
   createBooking,
   pay,
+  joinWaitlist
 } from "../api.js";
 
 import { getUser } from "../session.js";
@@ -97,119 +98,168 @@ function renderEvent(event) {
 }
 
 
-// Create one ticket tier card.
+
 function renderTier(tier) {
-  const seatsLeft = tier.seatsLeft;
+  // Get the number of tickets still available for this tier.
+  // If zero or less, the tier is considered sold out.
+  const seatsLeft = Math.max(0, tier.capacity - tier.sold);
   const soldOut = seatsLeft <= 0;
 
+  // Give each quantity input a unique ID so its label can reference it.
   const quantityId = `quantity-${tier.id}`;
 
+  // Create a label for the ticket quantity input.
   const quantityLabel = element("label", {
     htmlFor: quantityId,
     textContent: "Number of tickets",
   });
 
+  // Create the quantity input.
+  // A sold-out tier still allows users to choose how many tickets
+  // they want to request through the waitlist (maximum 10).
+  // For available tiers, users cannot request more than the seats left.
   const quantityInput = element("input", {
     id: quantityId,
     name: "quantity",
     type: "number",
     min: 1,
-    max: Math.min(10, seatsLeft),
+    max: soldOut ? 10 : Math.min(10, seatsLeft),
     value: 1,
     required: true,
-    disabled: soldOut,
+    disabled: false,
   });
 
+  // Change the button label depending on ticket availability.
+  // Both actions use the same button, but execute different logic below.
   const reserveButton = element("button", {
     type: "button",
     className: "primary-button",
-    textContent: soldOut ? "Sold out" : "Reserve tickets",
-    disabled: soldOut,
+    textContent: soldOut ? "Join waitlist" : "Reserve tickets",
+    disabled: false,
   });
 
-  // Prevent users from selecting more than 10 tickets
-  // or more tickets than the remaining inventory.
+  // Validate the quantity whenever the visitor changes the input.
+  // This prevents zero, negative numbers, decimals and excessive quantities.
   quantityInput.addEventListener("change", () => {
-    const maximum = Math.min(10, seatsLeft);
+    const maximum = soldOut ? 10 : Math.min(10, seatsLeft);
     let quantity = Number(quantityInput.value);
 
     if (!Number.isInteger(quantity) || quantity < 1) {
       quantity = 1;
     }
 
+    // Keep the requested quantity within the permitted limit.
     quantityInput.value = Math.min(quantity, maximum);
   });
 
+  // Handle both waitlist registration and normal ticket reservation.
   reserveButton.addEventListener("click", async () => {
-    // Require login before allowing a booking.
+    // Check whether the visitor is logged in.
     const user = getUser();
 
+    // Visitors must log in before joining a waitlist or booking tickets.
     if (!user) {
       const returnTo = `/event.html?id=${encodeURIComponent(eventId)}`;
 
-      // Visitors re-directed to login
+      // Send the visitor to login and preserve the event they were viewing.
       window.location.assign(
         `/login.html?returnTo=${encodeURIComponent(returnTo)}`
       );
-
       return;
     }
 
-    // Only attendee accounts can book tickets.
+    // Only attendees are permitted to reserve tickets or join waitlists.
     if (user.role !== "attendee") {
       showPageError("Only attendee accounts can book tickets.");
       return;
     }
 
+    // Read and validate the requested ticket quantity.
     const quantity = Number(quantityInput.value);
+    const maximum = soldOut ? 10 : Math.min(10, seatsLeft);
 
     if (
       !Number.isInteger(quantity) ||
       quantity < 1 ||
-      quantity > 10 ||
-      quantity > seatsLeft
+      quantity > maximum
     ) {
       showPageError("Please choose a valid ticket quantity.");
       return;
     }
 
+    // Prevent repeated clicks while the API request is processing.
     reserveButton.disabled = true;
-    reserveButton.textContent = "Reserving...";
+    reserveButton.textContent = soldOut
+      ? "Joining..."
+      : "Reserving...";
 
     try {
+      // SOLD-OUT TIER: Add the attendee to the waitlist.
+      if (soldOut) {
+        await joinWaitlist({
+          tierId: tier.id,
+          quantity,
+        });
+
+        // Remove an earlier page-level message, if one exists.
+        eventContent.querySelector(".page-message")?.remove();
+
+        // Inform the attendee that their waitlist registration succeeded.
+        const message = element("p", {
+          className: "page-message",
+          role: "status",
+          textContent: "You have successfully joined the waitlist.",
+        });
+
+        eventContent.prepend(message);
+
+        // Keep the button disabled to prevent duplicate submissions.
+        reserveButton.textContent = "Joined waitlist";
+        return;
+      }
+
+      // AVAILABLE TIER: Create a normal pending booking.
       const response = await createBooking({
         tierId: tier.id,
         quantity,
-        });
+      });
 
-        currentBooking = response.data;
+      // Save the booking so it can be used by the checkout process.
+      currentBooking = response.data;
 
-        // Retrieve the updated event after the reservation.
-        // The mock inventory has already been reduced by createBooking().
-        const updatedEvent = await getEvent(eventId);
+      // Reload the event to get the latest inventory after reservation.
+      const updatedEvent = await getEvent(eventId);
 
-        // Rebuild the ticket cards using the latest inventory.
-        renderEvent(updatedEvent.data);
+      // Refresh the ticket cards with the updated availability.
+      renderEvent(updatedEvent.data);
 
-        // Show the checkout details for the booking we just created.
-        showCheckout(currentBooking);
+      // Display payment and booking details.
+      showCheckout(currentBooking);
     } catch (error) {
+      // Display API errors such as NOT_SOLD_OUT or ALREADY_ON_WAITLIST.
       showPageError(
-        error.message || "Unable to reserve these tickets.",
+        error.message || "Unable to complete your request.",
         false
-);
+      );
+
+      // Re-enable the button so the attendee can try again.
       reserveButton.disabled = false;
-      reserveButton.textContent = "Reserve tickets";
+      reserveButton.textContent = soldOut
+        ? "Join waitlist"
+        : "Reserve tickets";
     }
   });
 
+  // Show whether tickets are available or sold out.
   const availability = element("p", {
     className: soldOut ? "sold-out-label" : "availability-label",
     textContent: soldOut
-      ? "Sold out"
+      ? "Sold out — join the waitlist"
       : `${seatsLeft} seats remaining`,
   });
 
+  // Return the complete ticket card to renderEvent().
+  // The UI helper uses safe DOM methods rather than innerHTML.
   return element("article", { className: "tier-card" }, [
     element("div", { className: "tier-card-header" }, [
       element("h3", { textContent: tier.name }),
@@ -224,7 +274,6 @@ function renderTier(tier) {
     reserveButton,
   ]);
 }
-
 
 // Reveal checkout after the API successfully creates a booking.
 function showCheckout(booking) {

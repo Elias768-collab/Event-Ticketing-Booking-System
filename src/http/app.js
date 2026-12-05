@@ -13,6 +13,8 @@ import { registerEventRoutes } from "../routes/eventRoutes.js";
 import { registerBookingRoutes } from "../routes/bookingRoutes.js";
 import { createAuthService } from "../services/authService.js";
 import { registerAuthRoutes } from "../routes/auth.js";
+import { createWaitlistService } from "../services/waitlistService.js";
+import { registerWaitlistRoutes } from "../routes/waitlistRoutes.js";
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(
   new URL("../../public/", import.meta.url)
@@ -153,6 +155,8 @@ export function createApp({
   repository = createMemoryRepository(),
   paymentGateway = createMockPaymentGateway(),
   authSecret = process.env.JWT_SECRET,
+  waitlistService = createWaitlistService(repository)
+
 } = {}) {
 
   const eventService = createEventService(repository);
@@ -167,6 +171,7 @@ export function createApp({
 
   registerEventRoutes(router, eventService, authService);
   registerBookingRoutes(router, bookingService, authService);
+  registerWaitlistRoutes(router, waitlistService, authService);
 
   router.get("/health", () => ({
     status: 200,
