@@ -6,12 +6,20 @@ import { createMemoryRepository } from "../src/repositories/memory.js";
 import { createBookingService } from "../src/services/bookingService.js";
 import { createEventService } from "../src/services/eventService.js";
 import { createMockPaymentGateway } from "../src/lib/mockPaymentGateway.js";
+import { createClock } from "../src/lib/clock.js";
 
 async function createBookingTestContext() {
   const repository = createMemoryRepository();
   const eventService = createEventService(repository);
   const paymentGateway = createMockPaymentGateway();
-  const bookingService = createBookingService(repository, paymentGateway);
+  const clock = createClock();
+
+  const bookingService = createBookingService(
+    repository,
+    paymentGateway,
+    { clock }
+  );
+
 
   // Create and publish an event with an available ticket tier.
   const organizerId = "organizer-1";
@@ -42,7 +50,10 @@ async function createBookingTestContext() {
   return {
     repository,
     bookingService,
+    paymentGateway,
     tier,
+    clock,
+    event,
   };
 }
 
@@ -165,4 +176,145 @@ test("cancels a pending booking and releases reserved tickets", async () => {
 
   assert.equal(booking.status, "cancelled");
   assert.equal(updatedTier.sold, 0);
+});
+
+// Test 7: Cancelling a paid booking 10 days before the event gives a full refund.
+test("refunds 100% when a paid booking is cancelled 10 days before the event", async () => {
+  const { bookingService, repository, tier, clock } =
+    await createBookingTestContext();
+
+  const booking = await bookingService.createBooking({
+    tierId: tier.id,
+    quantity: 2,
+    userId: "user-1",
+  });
+
+  await bookingService.payBooking(booking.reference, "user-1");
+
+  clock.set("2027-03-05T00:00:00.000Z");
+
+  const result = await bookingService.cancelBooking(
+    booking.reference,
+    "user-1"
+  );
+
+  assert.equal(result.status, "refunded");
+  assert.equal(result.refundPercentage, 100);
+  assert.equal(result.refundAmountCents, 3000000);
+  assert.equal(
+    (await repository.findTierById(tier.id)).sold,
+    0
+  );
+});
+
+// Test 8: Cancelling a paid booking 3 days before the event gives a 50% refund.
+test("refunds 50% when a paid booking is cancelled 3 days before the event", async () => {
+  const { bookingService, repository, tier, clock } =
+    await createBookingTestContext();
+
+  const booking = await bookingService.createBooking({
+    tierId: tier.id,
+    quantity: 2,
+    userId: "user-1",
+  });
+
+  await bookingService.payBooking(booking.reference, "user-1");
+
+  clock.set("2027-03-12T00:00:00.000Z");
+
+  const result = await bookingService.cancelBooking(
+    booking.reference,
+    "user-1"
+  );
+
+  assert.equal(result.status, "refunded");
+  assert.equal(result.refundPercentage, 50);
+  assert.equal(result.refundAmountCents, 1500000);
+  assert.equal(
+    (await repository.findTierById(tier.id)).sold,
+    0
+  );
+});
+
+// Test 9: Cancelling a paid booking 1 day before the event gives no refund.
+test("gives no refund but releases seats when cancelled 1 day before the event", async () => {
+  const { bookingService, repository, tier, clock } =
+    await createBookingTestContext();
+
+  const booking = await bookingService.createBooking({
+    tierId: tier.id,
+    quantity: 2,
+    userId: "user-1",
+  });
+
+  await bookingService.payBooking(booking.reference, "user-1");
+
+  clock.set("2027-03-14T00:00:00.000Z");
+
+  const result = await bookingService.cancelBooking(
+    booking.reference,
+    "user-1"
+  );
+
+  assert.equal(result.status, "cancelled");
+  assert.equal(result.refundPercentage, 0);
+  assert.equal(result.refundAmountCents, 0);
+  assert.equal(
+    (await repository.findTierById(tier.id)).sold,
+    0
+  );
+});
+
+// Test 10: Cancelling an already cancelled or refunded booking is rejected.
+test("prevents cancelling the same paid booking twice", async () => {
+  const { bookingService, repository, tier, clock } =
+    await createBookingTestContext();
+
+  const booking = await bookingService.createBooking({
+    tierId: tier.id,
+    quantity: 2,
+    userId: "user-1",
+  });
+
+  await bookingService.payBooking(booking.reference, "user-1");
+
+  clock.set("2027-03-05T00:00:00.000Z");
+
+  await bookingService.cancelBooking(booking.reference, "user-1");
+
+  await assert.rejects(
+    bookingService.cancelBooking(booking.reference, "user-1"),
+    { code: "INVALID_TRANSITION" }
+  );
+
+  assert.equal(
+    (await repository.findTierById(tier.id)).sold,
+    0
+  );
+});
+
+test("rejects payment for a pending booking after its hold expires", async () => {
+  const {
+    bookingService,
+    tier,
+    clock,
+  } = await createBookingTestContext();
+
+  const booking = await bookingService.createBooking({
+    tierId: tier.id,
+    quantity: 1,
+    userId: "attendee-1",
+  });
+
+  // Move the clock to exactly 15 minutes after booking creation.
+  clock.set(
+    new Date(
+      new Date(booking.createdAt).getTime() + 30 * 60 * 1000
+    )
+  );
+
+  await assert.rejects(
+    bookingService.payBooking(booking.reference, "attendee-1"),
+    { code: "BOOKING_EXPIRED" }
+  );
 });

@@ -2,6 +2,7 @@
 import { requireUser, requireRole } from "../http/guards.js";
 
 export function registerBookingRoutes(router, bookingService, authService) {
+
   // ATTENDEE: Create a booking.
   router.post("/api/bookings", async ({ req, body }) => {
     const user = await requireUser(req, authService);
@@ -52,6 +53,24 @@ export function registerBookingRoutes(router, bookingService, authService) {
     };
   });
 
+  // ATTENDEE: Preview the refund before cancelling.
+  router.get(
+    "/api/bookings/:reference/cancellation-preview",
+    async ({ req, params }) => {
+      const user = await requireUser(req, authService);
+      requireRole(user, "attendee");
+
+      const preview = await bookingService.previewCancellation(
+        params.reference,
+        user.id
+      );
+
+      return {
+        status: 200,
+        body: { data: preview },
+      };
+    }
+  );
   // ATTENDEE: Cancel their own booking.
   router.post("/api/bookings/:reference/cancel", async ({ req, params }) => {
     const user = await requireUser(req, authService);

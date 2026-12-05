@@ -1,8 +1,9 @@
 
 import { assertTransition } from "../domain/bookingStateMachine.js";
+import { calculateRefund } from "../domain/refundPolicy.js";
 import { DomainError } from "../domain/errors.js";
 
-export function createBookingService(repository, paymentGateway) {
+export function createBookingService(repository, paymentGateway, options = {}) {
   if (
     !repository ||
     typeof repository.createPendingBooking !== "function" ||
@@ -19,6 +20,9 @@ export function createBookingService(repository, paymentGateway) {
   if (!paymentGateway || typeof paymentGateway.charge !== "function") {
     throw new TypeError("A valid payment gateway is required.");
   }
+
+  const clock = options.clock ?? { now: () => new Date() };
+  const bookingHoldMs = options.bookingHoldMs ?? 15 * 60 * 1000;
 
   async function findOwnedBooking(reference, userId) {
     if (typeof userId !== "string" || !userId.trim()) {
@@ -61,10 +65,7 @@ export function createBookingService(repository, paymentGateway) {
           return {
             ...booking,
             tier: tier
-              ? {
-                  id: tier.id,
-                  name: tier.name,
-                }
+              ? { id: tier.id, name: tier.name }
               : null,
             event: event
               ? {
@@ -82,6 +83,36 @@ export function createBookingService(repository, paymentGateway) {
 
     async payBooking(reference, userId, { outcome = "success" } = {}) {
       const booking = await findOwnedBooking(reference, userId);
+
+      // Reject pending bookings whose 15-minute hold has expired.
+      if (booking.status === "pending") {
+        const createdAt = new Date(booking.createdAt).getTime();
+        const now = clock.now().getTime();
+
+        if (
+          !Number.isFinite(createdAt) ||
+          now - createdAt >= bookingHoldMs
+        ) {
+          throw new DomainError(
+            "BOOKING_EXPIRED",
+            "This booking has expired. Please make a new booking."
+          );
+        }
+      }
+
+      // Also identify bookings already cancelled by the expiry job.
+      if (
+        booking.status === "cancelled" &&
+        booking.cancelledAt &&
+        booking.createdAt &&
+        new Date(booking.cancelledAt).getTime() -
+          new Date(booking.createdAt).getTime() >= bookingHoldMs
+      ) {
+        throw new DomainError(
+          "BOOKING_EXPIRED",
+          "This booking has expired. Please make a new booking."
+        );
+      }
 
       assertTransition(booking.status, "paid");
 
@@ -110,12 +141,107 @@ export function createBookingService(repository, paymentGateway) {
       return repository.saveBooking(booking);
     },
 
+    async previewCancellation(reference, userId) {
+      const booking = await findOwnedBooking(reference, userId);
+
+      assertTransition(booking.status, "cancelled");
+
+      if (booking.status === "pending") {
+        return {
+          status: booking.status,
+          refundPercentage: 0,
+          refundAmountCents: 0,
+        };
+      }
+
+      const tier = await repository.findTierById(booking.tierId);
+      const event = tier
+        ? await repository.findEventById(tier.eventId)
+        : null;
+
+      if (!event) {
+        throw new DomainError("NOT_FOUND", "Event not found.");
+      }
+
+      const refund = calculateRefund({
+        amountCents: booking.amountCents,
+        startsAt: event.date,
+        now: clock.now(),
+      });
+
+      return {
+        status: booking.status,
+        refundPercentage: refund.percentage,
+        refundAmountCents: refund.refundAmountCents,
+      };
+    },
+
     async cancelBooking(reference, userId) {
       const booking = await findOwnedBooking(reference, userId);
 
       assertTransition(booking.status, "cancelled");
 
-      return repository.cancelPendingBooking(booking.id);
+      // Pending bookings have not been paid.
+      if (booking.status === "pending") {
+        return repository.cancelPendingBooking(booking.id);
+      }
+
+      // Paid bookings follow the refund policy.
+      if (booking.status === "paid") {
+        const tier = await repository.findTierById(booking.tierId);
+        const event = tier
+          ? await repository.findEventById(tier.eventId)
+          : null;
+
+        if (!event) {
+          throw new DomainError("NOT_FOUND", "Event not found.");
+        }
+
+        const refund = calculateRefund({
+          amountCents: booking.amountCents,
+          startsAt: event.date,
+          now: clock.now(),
+        });
+
+        if (refund.refundAmountCents > 0) {
+          if (typeof paymentGateway.refund !== "function") {
+            throw new DomainError(
+              "PAYMENT_ERROR",
+              "The payment gateway does not support refunds."
+            );
+          }
+
+          const result = await paymentGateway.refund({
+            transactionId: booking.transactionId,
+            amountCents: refund.refundAmountCents,
+          });
+
+          if (!result || result.success !== true) {
+            throw new DomainError(
+              "REFUND_FAILED",
+              "The payment refund could not be completed."
+            );
+          }
+        }
+
+        const cancelled = await repository.cancelBookingAndReleaseSeats(
+          booking.id,
+          "paid",
+          refund.refundAmountCents,
+          clock.now().toISOString()
+        );
+
+        return {
+          ...cancelled,
+          refundPercentage: refund.percentage,
+          refundAmountCents: refund.refundAmountCents,
+        };
+      }
+
+      throw new DomainError(
+        "INVALID_TRANSITION",
+        "This booking can no longer be cancelled."
+      );
     },
   };
 }
