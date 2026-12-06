@@ -115,6 +115,48 @@ export function createAuthService(repository, jwtSecret) {
         user: publicUser(user),
         token,
       };
+   },
+
+        // Change a password after verifying the user's current password.
+    async changePassword(userId, details = {}) {
+      const { currentPassword, newPassword } = details;
+
+      if (
+        typeof currentPassword !== "string" ||
+        typeof newPassword !== "string"
+      ) {
+        throw new DomainError(
+          "VALIDATION",
+          "Current password and new password are required."
+        );
+      }
+
+      if (newPassword.length < 8) {
+        throw new DomainError(
+          "VALIDATION",
+          "New password must contain at least 8 characters."
+        );
+      }
+
+      const user = await repository.findUserById(userId);
+
+      if (
+        !user ||
+        !(await verifyPassword(currentPassword, user.passwordHash))
+      ) {
+        throw new DomainError(
+          "INVALID_CREDENTIALS",
+          "Current password is incorrect."
+        );
+      }
+
+      const passwordHash = await hashPassword(newPassword);
+
+      await repository.updateUserPassword(userId, passwordHash);
+
+      return {
+        message: "Password changed successfully.",
+      };
     },
 
     async getCurrentUser(token) {

@@ -7,6 +7,7 @@ import {
   unpublishEvent as unpublishDomainEvent,
   listEventSummaries,
   createPendingBooking as createDomainPendingBooking,
+  updateEvent as updateDomainEvent
 } from "../domain/inventory.js";
 
 // Create an isolated in-memory repository.
@@ -53,6 +54,24 @@ export function createMemoryRepository() {
       return user ? { ...user } : null;
     },
 
+    // Replace a user's stored password hash.
+    async updateUserPassword(userId, passwordHash) {
+      const user = users.get(userId);
+
+      if (!user) {
+        return null;
+      }
+
+      const updatedUser = {
+        ...user,
+        passwordHash,
+      };
+
+      users.set(userId, updatedUser);
+
+      return { ...updatedUser };
+    },
+
     // -------------------------
     // Events
     // -------------------------
@@ -79,6 +98,11 @@ export function createMemoryRepository() {
       return [...store.events.values()].filter(
         (event) => event.organizerId === organizerId
       );
+    },
+
+    // Update an existing draft event.
+    async updateEvent(eventId, details) {
+      return updateDomainEvent(store, eventId, details);
     },
 
     async publishEvent(eventId) {
@@ -148,6 +172,18 @@ export function createMemoryRepository() {
     async listBookingsByUserId(userId) {
       return [...store.bookings.values()].filter(
         (booking) => booking.userId === userId
+      );
+    },
+
+    async listBookingsByEventId(eventId) {
+      const tierIds = new Set(
+        [...store.tiers.values()]
+          .filter((tier) => tier.eventId === eventId)
+          .map((tier) => tier.id)
+      );
+
+      return [...store.bookings.values()].filter(
+        (booking) => tierIds.has(booking.tierId)
       );
     },
 

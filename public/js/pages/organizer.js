@@ -1,7 +1,9 @@
 
 import {
   listMyEvents,
+  getOrganizerSales,
   createEvent,
+  updateEvent,
   addTicketTier,
   publishEvent,
   unpublishEvent
@@ -12,7 +14,10 @@ import { getUser, clearSession } from "../session.js";
 const message = document.querySelector("#organizer-message");
 const createEventForm = document.querySelector("#create-event-form");
 const eventsContainer = document.querySelector("#organizer-events");
+const salesContainer = document.querySelector("#organizer-sales");
 const logoutButton = document.querySelector("#logout-button");
+// Store the ID of the draft currently being edited.
+let editingEventId = null;
 
 // Prevent selecting an event date earlier than today.
 const eventDateInput = document.querySelector("#event-date");
@@ -71,6 +76,16 @@ function formatDate(value) {
   return date.toLocaleDateString("en-NG", {
     dateStyle: "medium",
   });
+}
+
+function formatEventTime(timeValue) {
+  if (!timeValue) return "Time not specified";
+
+  const [hour, minute] = timeValue.split(":").map(Number);
+  const period = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 || 12;
+
+  return `${displayHour}:${String(minute).padStart(2, "0")} ${period}`;
 }
 
 // Build the ticket-tier form for an event.
@@ -166,10 +181,28 @@ function renderEvent(event) {
 
   card.append(
     makeElement("h3", event.title),
+    makeElement("p", `Category: ${event.category || "Other"}`),
     makeElement("p", `Location: ${event.venue}, ${event.city}`),
-    makeElement("p", `Date: ${formatDate(event.date)}`),
+    makeElement(
+      "p",
+      `Date: ${formatDate(event.date)} • ${formatEventTime(event.startTime)}`
+    ),
     makeElement("p", `Status: ${event.status}`)
   );
+
+  if (event.description) {
+    card.append(makeElement("p", `Description: ${event.description}`));
+  }
+
+  if (event.imageUrl) {
+    const image = document.createElement("img");
+    image.className = "event-card-image";
+    image.src = event.imageUrl;
+    image.alt = event.title;
+    image.loading = "lazy";
+    image.addEventListener("error", () => image.remove());
+    card.append(image);
+  }
 
   // Display the event's existing ticket tiers.
   const tiersHeading = makeElement("h4", "Ticket tiers");
@@ -197,6 +230,20 @@ function renderEvent(event) {
 
   // Draft events can receive additional ticket tiers.
   if (event.status === "draft") {
+    // Allow organizers to edit their own draft events.
+    const editButton = makeElement(
+      "button",
+      "Edit event",
+      "secondary-button"
+    );
+
+    editButton.type = "button";
+    editButton.addEventListener("click", () => {
+      startEditingEvent(event);
+    });
+
+    card.append(editButton);
+
     card.append(createTierForm(event.id));
 
     const publishButton = makeElement(
@@ -206,8 +253,6 @@ function renderEvent(event) {
     );
 
     publishButton.type = "button";
-
-    // An event must have at least one ticket tier before publishing.
     publishButton.disabled = !event.tiers || event.tiers.length === 0;
 
     publishButton.addEventListener("click", async () => {
@@ -258,6 +303,63 @@ function renderEvent(event) {
   return card;
 }
 
+// Retrieve and display sales summaries for this organizer's events.
+async function loadSales() {
+  salesContainer.replaceChildren(
+    makeElement("p", "Loading sales overview...")
+  );
+
+  try {
+    const response = await getOrganizerSales();
+    const sales = response.data;
+
+    salesContainer.replaceChildren();
+
+    if (!Array.isArray(sales) || sales.length === 0) {
+      salesContainer.append(
+        makeElement("p", "No sales information available yet.")
+      );
+      return;
+    }
+
+    for (const sale of sales) {
+      const card = makeElement(
+        "article",
+        undefined,
+        "organizer-event-card"
+      );
+
+      card.append(
+        makeElement("h3", sale.title),
+        makeElement(
+          "p",
+          `Tickets sold: ${sale.ticketsSold}/${sale.capacity}`
+        ),
+        makeElement(
+          "p",
+          `Revenue: ${formatPrice(sale.revenueCents)}`
+        ),
+        makeElement(
+          "p",
+          `Tier fill rate: ${sale.fillRate}%`
+        ),
+        makeElement(
+          "p",
+          `Tickets checked in: ${sale.checkedInCount}`
+        )
+      );
+
+      salesContainer.append(card);
+    }
+  } catch (error) {
+    salesContainer.replaceChildren(
+      makeElement(
+        "p",
+        error.message || "Could not load sales information."
+      )
+    );
+  }
+}
 
 // Retrieve and display only this organizer's events.
 async function loadEvents() {
@@ -275,17 +377,54 @@ async function loadEvents() {
       eventsContainer.append(
         makeElement("p", "You have not created any events yet.")
       );
-      return;
-    }
-
-    for (const event of events) {
-      eventsContainer.append(renderEvent(event));
+    } else {
+      for (const event of events) {
+        eventsContainer.append(renderEvent(event));
+      }
     }
   } catch (error) {
     eventsContainer.replaceChildren(
       makeElement("p", error.message || "Could not load your events.")
     );
   }
+
+  // Refresh sales whenever the organizer's events are refreshed.
+  await loadSales();
+}
+
+// Load a draft event's details into the form for editing.
+function startEditingEvent(event) {
+  editingEventId = event.id;
+
+  createEventForm.elements.title.value = event.title;
+  createEventForm.elements.city.value = event.city;
+  createEventForm.elements.venue.value = event.venue;
+  createEventForm.elements.date.value = event.date;
+  createEventForm.elements.description.value = event.description || "";
+  createEventForm.elements.imageUrl.value = event.imageUrl || "";
+  createEventForm.elements.category.value = event.category || "Other";
+
+  // Convert the saved 24-hour time back into 12-hour form fields.
+  const [hour24, minute] = (event.startTime || "18:00")
+    .split(":")
+    .map(Number);
+
+  createEventForm.elements.startHour.value = String(hour24 % 12 || 12);
+  createEventForm.elements.startMinute.value = String(minute);
+  createEventForm.elements.startPeriod.value = hour24 >= 12 ? "PM" : "AM";
+
+  const submitButton = createEventForm.querySelector(
+    'button[type="submit"]'
+  );
+
+  submitButton.textContent = "Save changes";
+
+  createEventForm.scrollIntoView({
+    behavior: "smooth",
+    block: "start",
+  });
+
+  showMessage("Editing draft event. Make your changes and save.");
 }
 
 // Create a new event.
@@ -298,21 +437,44 @@ createEventForm.addEventListener("submit", async (event) => {
 
   const formData = new FormData(createEventForm);
 
+  // Convert the selected 12-hour time into HH:MM for the backend.
+  const hour12 = Number(formData.get("startHour"));
+  const minute = Number(formData.get("startMinute"));
+  const period = formData.get("startPeriod");
+
+  const hour24 = (hour12 % 12) + (period === "PM" ? 12 : 0);
+  const startTime = `${String(hour24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+
   const details = {
     title: formData.get("title").trim(),
     city: formData.get("city").trim(),
     venue: formData.get("venue").trim(),
     date: formData.get("date"),
+    startTime,
+    description: formData.get("description").trim(),
+    imageUrl: formData.get("imageUrl").trim(),
+    category: formData.get("category"),
   };
 
   submitButton.disabled = true;
 
   try {
-    await createEvent(details);
+    if (editingEventId) {
+      await updateEvent(editingEventId, details);
+      showMessage("Draft event updated successfully.");
+    } else {
+      await createEvent(details);
+      showMessage(
+        "Event created successfully. Add ticket tiers before publishing."
+      );
+    }
 
+    editingEventId = null;
     createEventForm.reset();
-    showMessage("Event created successfully. Add ticket tiers before publishing.");
+    submitButton.textContent = "Create event";
+
     await loadEvents();
+
   } catch (error) {
     showMessage(error.message || "Could not create event.", true);
   } finally {

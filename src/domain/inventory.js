@@ -1,6 +1,7 @@
 import { Queue } from "./waitListQueue.js";
 import { newId, newReference } from "./ids.js";
 import { DomainError } from "./errors.js";
+import { validateEventCategory } from "./eventCategories.js";
 
 export function createStore() {
     return{
@@ -37,7 +38,7 @@ function isValidEventDate(value) {
   return isRealDate && Number.isFinite(Date.parse(value));
 }
 
-// Creating an event
+// Creating an event.
 export function createEvent(store, details) {
   if (!store || !(store.events instanceof Map)) {
     throw new DomainError("VALIDATION", "A valid store is required.");
@@ -47,19 +48,73 @@ export function createEvent(store, details) {
     throw new DomainError("VALIDATION", "Event details must be an object.");
   }
 
-  const { title, city, venue, date } = details;
+  const {
+    title,
+    city,
+    venue,
+    date,
+    startTime = "18:00",
+    description = "",
+    imageUrl = "",
+  } = details;
+
+  const category = validateEventCategory(details.category);
 
   if (
     typeof title !== "string" || !title.trim() ||
     typeof city !== "string" || !city.trim() ||
     typeof venue !== "string" || !venue.trim() ||
     typeof date !== "string" || !date.trim() ||
-    !isValidEventDate(date))
-   {
+    !isValidEventDate(date)
+  ) {
     throw new DomainError(
       "VALIDATION",
       "A valid title, city, venue, and date are required."
     );
+  }
+
+  // Validate the event's starting time in 24-hour HH:MM format.
+  if (
+    typeof startTime !== "string" ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)
+  ) {
+    throw new DomainError(
+      "VALIDATION",
+      "A valid event starting time is required."
+    );
+  }
+
+  // Description is optional but limited to 1,000 characters.
+  if (
+    typeof description !== "string" ||
+    description.length > 1000
+  ) {
+    throw new DomainError(
+      "VALIDATION",
+      "Event description must be 1,000 characters or fewer."
+    );
+  }
+
+  // Only allow normal HTTP or HTTPS image URLs.
+  if (typeof imageUrl !== "string") {
+    throw new DomainError("VALIDATION", "Invalid event image URL.");
+  }
+
+  const trimmedImageUrl = imageUrl.trim();
+
+  if (trimmedImageUrl) {
+    try {
+      const parsedImageUrl = new URL(trimmedImageUrl);
+
+      if (!["http:", "https:"].includes(parsedImageUrl.protocol)) {
+        throw new Error("Unsupported image URL protocol.");
+      }
+    } catch {
+      throw new DomainError(
+        "VALIDATION",
+        "Please provide a valid HTTP or HTTPS image URL."
+      );
+    }
   }
 
   const event = {
@@ -68,12 +123,48 @@ export function createEvent(store, details) {
     city: city.trim(),
     venue: venue.trim(),
     date,
+    startTime,
+    description: description.trim(),
+    imageUrl: trimmedImageUrl,
+    category,
     status: "draft",
   };
 
   store.events.set(event.id, event);
 
   return event;
+}
+
+// Update an existing draft event without changing its identity or ownership.
+export function updateEvent(store, eventId, details) {
+  const existingEvent = store.events.get(eventId);
+
+  if (!existingEvent) {
+    throw new DomainError("NOT_FOUND", "Event not found.");
+  }
+
+  if (existingEvent.status !== "draft") {
+    throw new DomainError(
+      "INVALID_STATE",
+      "Only draft events can be edited."
+    );
+  }
+
+  // Reuse event creation validation for all updated details.
+  const temporaryStore = createStore();
+  const validatedEvent = createEvent(temporaryStore, details);
+
+  const updatedEvent = {
+    ...existingEvent,
+    ...validatedEvent,
+    id: existingEvent.id,
+    organizerId: existingEvent.organizerId,
+    status: "draft",
+  };
+
+  store.events.set(eventId, updatedEvent);
+
+  return updatedEvent;
 }
 
 // Adding a tier (Regular, VIP)
@@ -444,6 +535,10 @@ export function listEventSummaries(
       city: event.city,
       venue: event.venue,
       date: event.date,
+      startTime: event.startTime,
+      description: event.description,
+      imageUrl: event.imageUrl,
+      category: event.category,
       status: event.status,
       tiers,
       cheapestPriceCents:

@@ -134,3 +134,239 @@ test("authenticated user can retrieve their profile", async () => {
   assert.equal(profile.role, "organizer");
   assert.equal("passwordHash" in profile, false);
 });
+
+
+test("authenticated user can change their password", async () => {
+  const { authService } = createTestService();
+
+  const registration = await authService.signup({
+    email: "change@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  const result = await authService.changePassword(
+    registration.user.id,
+    {
+      currentPassword: "password123",
+      newPassword: "newpassword123",
+    }
+  );
+
+  assert.equal(result.message, "Password changed successfully.");
+
+  const login = await authService.login({
+    email: "change@example.com",
+    password: "newpassword123",
+  });
+
+  assert.equal(login.user.id, registration.user.id);
+});
+
+test("password change rejects an incorrect current password", async () => {
+  const { authService } = createTestService();
+
+  const registration = await authService.signup({
+    email: "incorrect@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  await assert.rejects(
+    () => authService.changePassword(registration.user.id, {
+      currentPassword: "wrongpassword",
+      newPassword: "newpassword123",
+    }),
+    { code: "INVALID_CREDENTIALS" }
+  );
+});
+
+test("password change rejects a new password shorter than eight characters", async () => {
+  const { authService } = createTestService();
+
+  const registration = await authService.signup({
+    email: "short@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  await assert.rejects(
+    () => authService.changePassword(registration.user.id, {
+      currentPassword: "password123",
+      newPassword: "short",
+    }),
+    { code: "VALIDATION" }
+  );
+});
+
+test("old password no longer works after a successful password change", async () => {
+  const { authService } = createTestService();
+
+  await authService.signup({
+    email: "oldpassword@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  const user = await authService.login({
+    email: "oldpassword@example.com",
+    password: "password123",
+  });
+
+  await authService.changePassword(user.user.id, {
+    currentPassword: "password123",
+    newPassword: "newpassword123",
+  });
+
+  await assert.rejects(
+    () => authService.login({
+      email: "oldpassword@example.com",
+      password: "password123",
+    }),
+    { code: "INVALID_CREDENTIALS" }
+  );
+});
+
+test("password change does not expose the new password hash", async () => {
+  const { authService, repository } = createTestService();
+
+  const registration = await authService.signup({
+    email: "secure@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  const result = await authService.changePassword(
+    registration.user.id,
+    {
+      currentPassword: "password123",
+      newPassword: "newpassword123",
+    }
+  );
+
+  const updatedUser = await repository.findUserById(
+    registration.user.id
+  );
+
+  assert.equal("passwordHash" in result, false);
+  assert.notEqual(updatedUser.passwordHash, "newpassword123");
+  assert.notEqual(updatedUser.passwordHash, "");
+});
+
+
+test("authenticated user can change their password", async () => {
+  const { authService } = createTestService();
+
+  const registration = await authService.signup({
+    email: "change@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  const result = await authService.changePassword(
+    registration.user.id,
+    {
+      currentPassword: "password123",
+      newPassword: "newpassword123",
+    }
+  );
+
+  assert.equal(result.message, "Password changed successfully.");
+
+  const login = await authService.login({
+    email: "change@example.com",
+    password: "newpassword123",
+  });
+
+  assert.equal(login.user.id, registration.user.id);
+});
+
+test("password change rejects an incorrect current password", async () => {
+  const { authService } = createTestService();
+
+  const registration = await authService.signup({
+    email: "incorrect@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  await assert.rejects(
+    () => authService.changePassword(registration.user.id, {
+      currentPassword: "wrongpassword",
+      newPassword: "newpassword123",
+    }),
+    { code: "INVALID_CREDENTIALS" }
+  );
+});
+
+test("password change rejects a new password shorter than eight characters", async () => {
+  const { authService } = createTestService();
+
+  const registration = await authService.signup({
+    email: "short@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  await assert.rejects(
+    () => authService.changePassword(registration.user.id, {
+      currentPassword: "password123",
+      newPassword: "short",
+    }),
+    { code: "VALIDATION" }
+  );
+});
+
+test("old password no longer works after a successful password change", async () => {
+  const { authService } = createTestService();
+
+  await authService.signup({
+    email: "oldpassword@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  const user = await authService.login({
+    email: "oldpassword@example.com",
+    password: "password123",
+  });
+
+  await authService.changePassword(user.user.id, {
+    currentPassword: "password123",
+    newPassword: "newpassword123",
+  });
+
+  await assert.rejects(
+    () => authService.login({
+      email: "oldpassword@example.com",
+      password: "password123",
+    }),
+    { code: "INVALID_CREDENTIALS" }
+  );
+});
+
+test("password change does not expose the new password hash", async () => {
+  const { authService, repository } = createTestService();
+
+  const registration = await authService.signup({
+    email: "secure@example.com",
+    password: "password123",
+    role: "attendee",
+  });
+
+  const result = await authService.changePassword(
+    registration.user.id,
+    {
+      currentPassword: "password123",
+      newPassword: "newpassword123",
+    }
+  );
+
+  const updatedUser = await repository.findUserById(
+    registration.user.id
+  );
+
+  assert.equal("passwordHash" in result, false);
+  assert.notEqual(updatedUser.passwordHash, "newpassword123");
+  assert.notEqual(updatedUser.passwordHash, "");
+});

@@ -63,4 +63,19 @@ export function registerAuthRoutes(router, authService) {
       },
     };
   });
+
+  // Allow an authenticated user to change their password.
+  router.post("/api/auth/change-password", async ({ req, body }) => {
+    const token = getBearerToken(req);
+    const user = await authService.getCurrentUser(token);
+
+    const result = await authService.changePassword(user.id, body);
+
+    return {
+      status: 200,
+      body: {
+        data: result,
+      },
+    };
+  });
 }

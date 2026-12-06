@@ -8,6 +8,7 @@ import {
     unpublishEvent as unpublishDomainEvent,
     listEventSummaries,
     createPendingBooking as createDomainPendingBooking,
+    updateEvent as updateDomainEvent
 } from "../domain/inventory.js";
 
 // Convert database user fields to the application's naming convention.
@@ -32,6 +33,10 @@ function mapEvent(row) {
         city: row.city,
         venue: row.venue,
         date: row.date,
+        startTime: row.start_time ?? "00:00",
+        description: row.description ?? "",
+        imageUrl: row.image_url ?? "",
+        category: row.category ?? "Other",
         status: row.status,
         organizerId: row.organizer_id ?? null,
     };
@@ -206,6 +211,25 @@ export function createSQLiteRepository(db) {
             return mapUser(row);
         },
 
+        // Update the stored password hash for an existing user.
+        async updateUserPassword(userId, passwordHash) {
+            const result = db.prepare(`
+                UPDATE users
+                SET password_hash = ?
+                WHERE id = ?
+            `).run(passwordHash, userId);
+
+            if (result.changes === 0) {
+                return null;
+            }
+
+            return mapUser(
+                db.prepare(
+                    "SELECT * FROM users WHERE id = ?"
+                ).get(userId)
+            );
+        },
+
         // -------------------------
         // Events
         // -------------------------
@@ -225,16 +249,24 @@ export function createSQLiteRepository(db) {
                     city,
                     venue,
                     date,
+                    start_time,
+                    description,
+                    image_url,
+                    category,
                     status,
                     organizer_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
                 event.id,
                 event.title,
                 event.city,
                 event.venue,
                 event.date,
+                event.startTime,
+                event.description,
+                event.imageUrl,
+                event.category,
                 event.status,
                 organizerId
             );
@@ -261,6 +293,37 @@ export function createSQLiteRepository(db) {
                 SELECT * FROM events
                 WHERE organizer_id = ?
             `).all(organizerId).map(mapEvent);
+        },
+
+        // Update an existing draft event in SQLite.
+        async updateEvent(eventId, details) {
+            const store = getStoreForDomainOperations();
+            const event = updateDomainEvent(store, eventId, details);
+
+            db.prepare(`
+                UPDATE events
+                SET title = ?,
+                    city = ?,
+                    venue = ?,
+                    date = ?,
+                    start_time = ?,
+                    description = ?,
+                    image_url = ?,
+                    category = ?
+                WHERE id = ? AND status = 'draft'
+            `).run(
+                event.title,
+                event.city,
+                event.venue,
+                event.date,
+                event.startTime,
+                event.description,
+                event.imageUrl,
+                event.category,
+                eventId
+            );
+
+            return event;
         },
 
         async publishEvent(eventId) {
@@ -432,6 +495,15 @@ export function createSQLiteRepository(db) {
                 WHERE user_id = ?
                 ORDER BY created_at DESC
             `).all(userId).map(mapBooking);
+        },
+
+        async listBookingsByEventId(eventId) {
+            return db.prepare(`
+                SELECT bookings.*
+                FROM bookings
+                JOIN ticket_tiers ON bookings.tier_id = ticket_tiers.id
+                WHERE ticket_tiers.event_id = ?
+            `).all(eventId).map(mapBooking);
         },
 
         async cancelBookingAndReleaseSeats(

@@ -83,6 +83,7 @@ export function filterEvents(
   {
     q,
     city,
+    category,
     from,
     to,
     maxPriceCents,
@@ -95,6 +96,7 @@ export function filterEvents(
 
   const searchTerm = q?.trim().toLowerCase();
   const selectedCity = city?.trim().toLowerCase();
+  const selectedCategory = category?.trim().toLowerCase();
 
   const fromTime =
     from === undefined ? null : parseDate(from, "from");
@@ -126,7 +128,7 @@ export function filterEvents(
       const title = event.title?.toLowerCase() ?? "";
       const venue = event.venue?.toLowerCase() ?? "";
 
-      if (!title.includes(searchTerm) && !venue.includes(searchTerm)) {
+    if (!title.includes(searchTerm) && !venue.includes(searchTerm)) {
         return false;
       }
     }
@@ -134,6 +136,13 @@ export function filterEvents(
     if (
       selectedCity &&
       event.city?.toLowerCase() !== selectedCity
+    ) {
+      return false;
+    }
+
+    if (
+      selectedCategory &&
+      (event.category ?? "Other").toLowerCase() !== selectedCategory
     ) {
       return false;
     }
