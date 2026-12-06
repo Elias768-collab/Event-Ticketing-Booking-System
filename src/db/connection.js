@@ -184,7 +184,7 @@ function migrateDatabase(db) {
 }
 
 export function createDatabase({
-    path = DEFAULT_DATABASE_PATH,
+    path = process.env.DATABASE_PATH || DEFAULT_DATABASE_PATH,
 } = {}) {
     // Create the directory if it does not exist.
     mkdirSync(dirname(path), { recursive: true });
