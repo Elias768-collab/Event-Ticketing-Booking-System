@@ -1,4 +1,3 @@
-
 import { DomainError } from "../domain/errors.js";
 import {
     createStore,
@@ -18,6 +17,7 @@ function mapUser(row) {
     return {
         id: row.id,
         email: row.email,
+        name: row.name ?? null,
         passwordHash: row.password_hash,
         role: row.role,
         createdAt: row.created_at,
@@ -164,13 +164,15 @@ export function createSQLiteRepository(db) {
                     INSERT INTO users (
                         id,
                         email,
+                        name,
                         password_hash,
                         role
                     )
-                    VALUES (?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?)
                 `).run(
                     user.id,
                     email,
+                    user.name ?? null,
                     user.passwordHash,
                     user.role
                 );
@@ -228,6 +230,53 @@ export function createSQLiteRepository(db) {
                     "SELECT * FROM users WHERE id = ?"
                 ).get(userId)
             );
+        },
+
+        // -------------------------
+        // Staff assignments
+        // -------------------------
+
+        async createStaffAssignment(assignment) {
+            try {
+                db.prepare(`
+                    INSERT INTO staff_event_assignments (
+                        id,
+                        staff_id,
+                        event_id,
+                        organizer_id
+                    )
+                    VALUES (?, ?, ?, ?)
+                `).run(
+                    assignment.id,
+                    assignment.staffId,
+                    assignment.eventId,
+                    assignment.organizerId
+                );
+            } catch (error) {
+                if (error.code?.includes("CONSTRAINT")) {
+                    throw new DomainError(
+                        "STAFF_ALREADY_ASSIGNED",
+                        "This staff member is already assigned to the event."
+                    );
+                }
+
+                throw error;
+            }
+
+            return {
+                ...assignment,
+                createdAt: new Date().toISOString(),
+            };
+        },
+
+        async isStaffAssignedToEvent(staffId, eventId) {
+            const row = db.prepare(`
+                SELECT id
+                FROM staff_event_assignments
+                WHERE staff_id = ? AND event_id = ?
+            `).get(staffId, eventId);
+
+            return Boolean(row);
         },
 
         // -------------------------

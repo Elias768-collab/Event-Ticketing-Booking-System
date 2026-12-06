@@ -34,6 +34,21 @@ async function createCheckinContext() {
 
   await eventService.publishEvent(event.id, "organizer-1");
 
+  // Assign two staff members so normal and simultaneous scans can be tested.
+  await repository.createStaffAssignment({
+    id: "assignment-1",
+    staffId: "staff-1",
+    eventId: event.id,
+    organizerId: "organizer-1",
+  });
+
+  await repository.createStaffAssignment({
+    id: "assignment-2",
+    staffId: "staff-2",
+    eventId: event.id,
+    organizerId: "organizer-1",
+  });
+
   const pendingBooking = await bookingService.createBooking({
     tierId: tier.id,
     quantity: 1,
@@ -62,6 +77,18 @@ test("checks in a valid paid ticket", async () => {
   assert.equal(result.status, "checked_in");
   assert.equal(result.checkedInBy, "staff-1");
   assert.ok(result.checkedInAt);
+});
+
+test("rejects check-in by staff not assigned to the event", async () => {
+  const { checkinService, token } = await createCheckinContext();
+
+  await assert.rejects(
+    checkinService.checkIn(token, "unassigned-staff"),
+    {
+      code: "FORBIDDEN",
+      message: "You are not assigned to this event.",
+    }
+  );
 });
 
 test("rejects a forged ticket token", async () => {

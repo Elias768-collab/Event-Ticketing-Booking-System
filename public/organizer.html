@@ -144,6 +144,54 @@
       <h2>Sales overview</h2>
       <div id="organizer-sales"></div>
     </section>
+
+    <section class="organizer-form-section">
+      <h2>Manage event staff</h2>
+      <p>Create staff accounts and assign them to your events.</p>
+
+      <form id="create-staff-form" class="organizer-form">
+        <label for="staff-name">Staff full name</label>
+        <input
+          id="staff-name"
+          name="name"
+          type="text"
+          required
+          maxlength="100"
+          placeholder="Enter staff full name"
+        >
+
+        <label for="staff-email">Staff email</label>
+        <input
+          id="staff-email"
+          name="email"
+          type="email"
+          required
+          placeholder="staff@example.com"
+        >
+
+        <label for="staff-password">Temporary password</label>
+        <input
+          id="staff-password"
+          name="password"
+          type="password"
+          required
+          minlength="8"
+          placeholder="At least 8 characters"
+        >
+
+        <label for="staff-event">Assign to event</label>
+        <select id="staff-event" name="eventId" required>
+          <option value="">Loading your events...</option>
+        </select>
+
+        <button class="primary-button" type="submit">
+          Create staff account
+        </button>
+      </form>
+
+      <div id="staff-message" role="status" aria-live="polite"></div>
+    </section>
+
     <section class="organizer-events-section">
       <h2>Your events</h2>
       <div id="organizer-events" class="organizer-events">
@@ -151,7 +199,6 @@
       </div>
     </section>
   </main>
-
   <script type="module" src="./js/pages/organizer.js"></script>
 </body>
 </html>

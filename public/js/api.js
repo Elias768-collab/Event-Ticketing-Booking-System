@@ -150,6 +150,14 @@ export function listMyEvents() {
   return request("/api/events/mine");
 }
 
+// Create a staff account and assign the staff member to an event.
+export function createStaffAccount(details) {
+  return request("/api/staff", {
+    method: "POST",
+    body: details,
+  });
+}
+
 // Retrieve sales summaries for the logged-in organizer's events.
 export function getOrganizerSales() {
   return request("/api/events/mine/sales");

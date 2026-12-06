@@ -34,6 +34,10 @@ function migrateDatabase(db) {
             db.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
         }
 
+        if (!hasColumn(db, "users", "name")) {
+            db.exec("ALTER TABLE users ADD COLUMN name TEXT");
+        }
+
         if (!hasColumn(db, "users", "role")) {
             db.exec(`
                 ALTER TABLE users
@@ -151,6 +155,26 @@ function migrateDatabase(db) {
                 ADD COLUMN image_url TEXT NOT NULL DEFAULT ''
             `);
         }
+
+         // Store staff-to-event assignments.
+        db.exec(`
+            CREATE TABLE IF NOT EXISTS staff_event_assignments (
+                id TEXT PRIMARY KEY,
+                staff_id TEXT NOT NULL,
+                event_id TEXT NOT NULL,
+                organizer_id TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+                FOREIGN KEY (staff_id) REFERENCES users(id),
+                FOREIGN KEY (event_id) REFERENCES events(id),
+                FOREIGN KEY (organizer_id) REFERENCES users(id),
+
+                UNIQUE (staff_id, event_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_staff_event_assignments
+            ON staff_event_assignments(staff_id, event_id);
+        `);
 
         db.exec("COMMIT");
     } catch (error) {

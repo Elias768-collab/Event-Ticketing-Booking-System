@@ -3,6 +3,7 @@
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     email TEXT UNIQUE,
+    name TEXT,
     password_hash TEXT,
     role TEXT NOT NULL DEFAULT 'attendee'
         CHECK (role IN ('attendee', 'organizer', 'staff')),
@@ -44,6 +45,21 @@ CREATE TABLE IF NOT EXISTS ticket_tiers (
         REFERENCES events(id),
 
     UNIQUE (event_id, name)
+);
+
+-- Staff members assigned by organizers to manage event check-in.
+CREATE TABLE IF NOT EXISTS staff_event_assignments (
+    id TEXT PRIMARY KEY,
+    staff_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    organizer_id TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (staff_id) REFERENCES users(id),
+    FOREIGN KEY (event_id) REFERENCES events(id),
+    FOREIGN KEY (organizer_id) REFERENCES users(id),
+
+    UNIQUE (staff_id, event_id)
 );
 
 -- Bookings made by users.
