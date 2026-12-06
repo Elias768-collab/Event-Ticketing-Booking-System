@@ -15,6 +15,7 @@ const events = [
     city: "Lagos",
     venue: "Eko Hotel",
     date: "2027-01-20",
+    category: "Music",
     cheapestPriceCents: 500000,
     totalSeatsLeft: 50,
   },
@@ -24,6 +25,7 @@ const events = [
     city: "Abuja",
     venue: "Convention Centre",
     date: "2027-01-10",
+    category: "Technology",
     cheapestPriceCents: 300000,
     totalSeatsLeft: 100,
   },
@@ -33,6 +35,7 @@ const events = [
     city: "Lagos",
     venue: "National Theatre",
     date: "2027-01-15T17:00:00Z",
+    category: "Music",
     cheapestPriceCents: 700000,
     totalSeatsLeft: 0,
   },
@@ -172,4 +175,25 @@ test("S05: handles an empty event list", () => {
   assert.deepEqual(filterEvents([], { city: "Lagos" }), []);
   assert.deepEqual(sortEvents([], "date"), []);
   assert.deepEqual(searchEvents([], {}), []);
+});
+
+test("filters events by category", () => {
+  assert.deepEqual(
+    filterEvents(events, { category: "Music" }).map((event) => event.id),
+    ["1", "3"]
+  );
+});
+
+test("filters categories without case sensitivity", () => {
+  assert.deepEqual(
+    filterEvents(events, { category: "technology" }).map((event) => event.id),
+    ["2"]
+  );
+});
+
+test("treats events without a category as Other", () => {
+  assert.deepEqual(
+    filterEvents(events, { category: "Other" }).map((event) => event.id),
+    ["4"]
+  );
 });

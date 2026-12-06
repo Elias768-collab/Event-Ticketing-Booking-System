@@ -71,6 +71,68 @@
           type="date"
           required
         >
+        <label>Event Starting Time</label>
+
+        <div class="time-input-group">
+          <select id="event-start-hour" name="startHour" required>
+            <option value="">Hour</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+            <option value="8">8</option>
+            <option value="9">9</option>
+            <option value="10">10</option>
+            <option value="11">11</option>
+            <option value="12">12</option>
+          </select>
+
+          <input
+            type="number"
+            id="event-start-minute"
+            name="startMinute"
+            placeholder="Minute"
+            min="0"
+            max="59"
+            required
+          />
+
+          <select id="event-start-period" name="startPeriod" required>
+            <option value="">AM/PM</option>
+            <option value="AM">AM</option>
+            <option value="PM">PM</option>
+          </select>
+        </div>
+        <label for="event-description">Event Description</label>
+        <textarea
+          id="event-description"
+          name="description"
+          maxlength="1000"
+          rows="4"
+          placeholder="Tell attendees what the event is about"
+        ></textarea>
+
+        <label for="event-image-url">Event Image URL (Optional)</label>
+        <input
+          type="url"
+          id="event-image-url"
+          name="imageUrl"
+          placeholder="https://example.com/event-image.jpg"
+        />
+        <label for="event-category">Event category</label>
+        <select id="event-category" name="category" required>
+          <option value="Other">Other</option>
+          <option value="Technology">Technology</option>
+          <option value="Education">Education</option>
+          <option value="Music">Music</option>
+          <option value="Business">Business</option>
+          <option value="Sports">Sports</option>
+          <option value="Entertainment">Entertainment</option>
+          <option value="Health">Health</option>
+        </select>
 
         <button class="primary-button" type="submit">
           Create event
@@ -78,6 +140,10 @@
       </form>
     </section>
 
+    <section class="dashboard-section">
+      <h2>Sales overview</h2>
+      <div id="organizer-sales"></div>
+    </section>
     <section class="organizer-events-section">
       <h2>Your events</h2>
       <div id="organizer-events" class="organizer-events">

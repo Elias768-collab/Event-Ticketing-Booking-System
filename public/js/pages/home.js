@@ -8,6 +8,24 @@ const resultsCount = document.querySelector("#results-count");
 const resetButton = document.querySelector("#reset-filters");
 
 
+function formatEventDate(dateValue) {
+  const [year, month, day] = dateValue.slice(0, 10).split("-").map(Number);
+
+  return new Date(year, month - 1, day).toLocaleDateString("en-NG", {
+    dateStyle: "medium",
+  });
+}
+
+function formatEventTime(timeValue) {
+  if (!timeValue) return "Time not specified";
+
+  const [hour, minute] = timeValue.split(":").map(Number);
+  const period = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 || 12;
+
+  return `${displayHour}:${String(minute).padStart(2, "0")} ${period}`;
+}
+
 function createEventCard(event) {
   const available = event.totalSeatsLeft > 0;
 
@@ -15,22 +33,42 @@ function createEventCard(event) {
     ? "No tickets available"
     : `From ${formatPrice(event.cheapestPriceCents)}`;
 
-  return element("article", { className: "event-card" }, [
+  const cardContent = [];
+
+  if (event.imageUrl) {
+    cardContent.push(
+      element("img", {
+        className: "event-card-image",
+        src: event.imageUrl,
+        alt: event.title,
+        loading: "lazy",
+      })
+    );
+  }
+
+  cardContent.push(
     element("div", { className: "event-card-content" }, [
       element("span", {
         className: "event-status",
         textContent: available ? "Tickets available" : "Sold out",
       }),
       element("h3", {}, event.title),
+      element(
+        "span",
+        { className: "event-category" },
+        event.category || "Other"
+      ),
       element("p", { className: "event-location" },
         `${event.venue}, ${event.city}`
       ),
       element("p", { className: "event-date" },
-        new Date(event.date).toLocaleString("en-NG", {
-          dateStyle: "medium",
-          timeStyle: "short",
-        })
+        `${formatEventDate(event.date)} • ${formatEventTime(event.startTime)}`
       ),
+      ...(event.description
+        ? [element("p", { className: "event-description" },
+            event.description.slice(0, 140)
+          )]
+        : []),
       element("p", { className: "event-price" }, startingPrice),
       element("p", { className: "event-seats" },
         `${event.totalSeatsLeft} seats remaining`
@@ -39,8 +77,10 @@ function createEventCard(event) {
         className: "button button-primary",
         href: `./event.html?id=${encodeURIComponent(event.id)}`,
       }, "View event"),
-    ]),
-  ]);
+    ])
+  );
+
+  return element("article", { className: "event-card" }, cardContent);
 }
 
 function renderEvents(events) {
@@ -84,6 +124,7 @@ function getFilters() {
   const filters = {
     q: formData.get("q").trim(),
     city: formData.get("city").trim(),
+    category: formData.get("category"),
     sortBy: formData.get("sortBy"),
     onlyAvailable: formData.get("onlyAvailable") === "on",
   };

@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS events (
     city TEXT NOT NULL,
     venue TEXT NOT NULL,
     date TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'Other',
+    start_time TEXT NOT NULL DEFAULT '00:00',
+    description TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'draft'
         CHECK (status IN ('draft', 'published')),
     organizer_id TEXT,

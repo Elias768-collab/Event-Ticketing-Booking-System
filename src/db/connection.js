@@ -120,6 +120,38 @@ function migrateDatabase(db) {
             ON waitlist_offers(status, expires_at);
         `);
 
+        // Add event categories to existing databases.
+        if (!hasColumn(db, "events", "category")) {
+            db.exec(`
+                ALTER TABLE events
+                ADD COLUMN category TEXT NOT NULL DEFAULT 'Other'
+            `);
+        }
+
+         // Add event starting time to existing databases.
+        if (!hasColumn(db, "events", "start_time")) {
+            db.exec(`
+                ALTER TABLE events
+                ADD COLUMN start_time TEXT NOT NULL DEFAULT '00:00'
+            `);
+        }
+
+        // Add event description to existing databases.
+        if (!hasColumn(db, "events", "description")) {
+            db.exec(`
+                ALTER TABLE events
+                ADD COLUMN description TEXT NOT NULL DEFAULT ''
+            `);
+        }
+
+        // Add optional event image URL to existing databases.
+        if (!hasColumn(db, "events", "image_url")) {
+            db.exec(`
+                ALTER TABLE events
+                ADD COLUMN image_url TEXT NOT NULL DEFAULT ''
+            `);
+        }
+
         db.exec("COMMIT");
     } catch (error) {
         db.exec("ROLLBACK");

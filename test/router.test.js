@@ -65,3 +65,17 @@ test("supports POST routes", () => {
 
   assert.equal(result.handler, handler);
 });
+
+test("supports PATCH routes", () => {
+  const router = new Router();
+  const handler = () => {};
+
+  router.patch("/api/events/:id", handler);
+
+  const result = router.match("PATCH", "/api/events/event123");
+
+  assert.equal(result.handler, handler);
+  assert.deepEqual(result.params, {
+    id: "event123",
+  });
+});

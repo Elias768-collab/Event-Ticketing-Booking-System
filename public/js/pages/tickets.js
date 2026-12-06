@@ -5,6 +5,7 @@ import {
   previewCancellation,
   listMyWaitlistOffers,
   acceptWaitlistOffer,
+  changePassword
 } from "../api.js";
 
 import {
@@ -15,6 +16,12 @@ import {
 const ticketsList = document.querySelector("#tickets-list");
 const ticketsMessage = document.querySelector("#tickets-message");
 const logoutButton = document.querySelector("#logout-button");
+
+// Password change form elements.
+const changePasswordForm = document.querySelector(
+  "#change-password-form"
+);
+const passwordMessage = document.querySelector("#password-message");
 
 let countdownInterval = null;
 let countdownNodes = [];
@@ -339,6 +346,47 @@ async function loadBookings() {
       error.message || "Unable to load your tickets.";
   }
 }
+
+// Handle an attendee's password change.
+changePasswordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const submitButton = changePasswordForm.querySelector(
+    'button[type="submit"]'
+  );
+
+  const formData = new FormData(changePasswordForm);
+
+  const currentPassword = formData.get("currentPassword");
+  const newPassword = formData.get("newPassword");
+
+  // Prevent users from submitting the same password.
+  if (currentPassword === newPassword) {
+    passwordMessage.textContent =
+      "Your new password must be different from your current password.";
+    return;
+  }
+
+  submitButton.disabled = true;
+  passwordMessage.textContent = "Updating password...";
+
+  try {
+    const response = await changePassword({
+      currentPassword,
+      newPassword,
+    });
+
+    passwordMessage.textContent =
+      response.data?.message || "Password changed successfully.";
+
+    changePasswordForm.reset();
+  } catch (error) {
+    passwordMessage.textContent =
+      error.message || "Could not change your password.";
+  } finally {
+    submitButton.disabled = false;
+  }
+});
 
 // Only authenticated attendees can access this page.
 const user = getUser();

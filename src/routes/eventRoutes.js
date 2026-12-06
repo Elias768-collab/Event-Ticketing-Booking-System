@@ -16,6 +16,23 @@ export function registerEventRoutes(router, eventService, authService) {
     };
   });
 
+  // ORGANIZER: Edit a draft event they own.
+  router.patch("/api/events/:id", async ({ req, params, body }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "organizer");
+
+    const event = await eventService.updateEvent(
+      params.id,
+      body,
+      user.id
+    );
+
+    return {
+      status: 200,
+      body: { data: event },
+    };
+  });
+
   // ORGANIZER: Add a ticket tier to an event they own.
   router.post("/api/events/:id/tiers", async ({ req, params, body }) => {
     const user = await requireUser(req, authService);
@@ -78,6 +95,22 @@ export function registerEventRoutes(router, eventService, authService) {
     };
   });
 
+  // ORGANIZER: View sales statistics for owned events.
+  router.get("/api/events/mine/sales", async ({ req }) => {
+    const user = await requireUser(req, authService);
+    requireRole(user, "organizer");
+
+    const sales = await eventService.getOrganizerSales(user.id);
+
+    return {
+      status: 200,
+      body: {
+        data: sales,
+        count: sales.length,
+      },
+    };
+  });
+
   // PUBLIC: Search published events.
   router.get("/api/events", async ({ query }) => {
     const options = {
@@ -86,6 +119,7 @@ export function registerEventRoutes(router, eventService, authService) {
       from: query.from,
       to: query.to,
       sortBy: query.sortBy,
+      category: query.category,
     };
 
     if (query.maxPriceCents !== undefined) {

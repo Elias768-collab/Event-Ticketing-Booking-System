@@ -7,12 +7,14 @@ export function createEventService(repository) {
   if (
     !repository ||
     typeof repository.createEvent !== "function" ||
+     typeof repository.updateEvent !== "function" ||
     typeof repository.createTier !== "function" ||
     typeof repository.publishEvent !== "function" ||
     typeof repository.unpublishEvent !== "function" ||
     typeof repository.listEventSummaries !== "function" ||
     typeof repository.findEventById !== "function" ||
     typeof repository.listEventsByOrganizerId !== "function" ||
+    typeof repository.listBookingsByEventId !== "function" ||
     typeof repository.listTiersByEventId !== "function"
   ) {
     throw new TypeError("A valid event repository is required.");
@@ -40,6 +42,20 @@ export function createEventService(repository) {
     // Ownership comes from the authenticated user, not request data.
     async createEvent(details, organizerId) {
       return repository.createEvent(details, organizerId);
+    },
+
+    // Only the owner can edit an event, and only while it is a draft.
+    async updateEvent(eventId, details, organizerId) {
+      const existingEvent = await findOwnedEvent(eventId, organizerId);
+
+      if (existingEvent.status !== "draft") {
+        throw new DomainError(
+          "INVALID_STATE",
+          "Only draft events can be edited."
+        );
+      }
+
+      return repository.updateEvent(eventId, details);
     },
 
     // Only the event's owner can add ticket tiers.
@@ -70,6 +86,52 @@ export function createEventService(repository) {
           tiers: await repository.listTiersByEventId(event.id),
         }))
       );
+    },
+
+    // Return sales statistics for events owned by this organizer.
+    async getOrganizerSales(organizerId) {
+      const events = await repository.listEventsByOrganizerId(organizerId);
+
+      return Promise.all(events.map(async (event) => {
+        const tiers = await repository.listTiersByEventId(event.id);
+        const bookings = await repository.listBookingsByEventId(event.id);
+
+        const capacity = tiers.reduce((sum, tier) => sum + tier.capacity, 0);
+
+        const ticketsSold = bookings
+          .filter((booking) => ["paid", "checked_in"].includes(booking.status))
+          .reduce((sum, booking) => sum + booking.quantity, 0);
+
+        const checkedInCount = bookings
+          .filter((booking) => booking.status === "checked_in")
+          .reduce((sum, booking) => sum + booking.quantity, 0);
+
+        const revenueCents = bookings
+          .filter((booking) =>
+            ["paid", "checked_in", "refunded"].includes(booking.status)
+          )
+          .reduce(
+            (sum, booking) =>
+              sum + Math.max(
+                0,
+                booking.amountCents - (booking.refundAmountCents || 0)
+              ),
+            0
+          );
+
+        return {
+          eventId: event.id,
+          title: event.title,
+          category: event.category || "Other",
+          ticketsSold,
+          revenueCents,
+          capacity,
+          fillRate: capacity
+            ? Math.round((ticketsSold / capacity) * 100)
+            : 0,
+          checkedInCount,
+        };
+      }));
     },
 
     // Return a published event together with its ticket tiers.

@@ -30,14 +30,27 @@ const payButton = document.querySelector("#pay-button");
 // Keep track of the active booking.
 let currentBooking = null;
 
-// Format event dates for visitors.
+// Format the date without shifting it because of timezone differences.
 function formatDate(dateValue) {
-  return new Date(dateValue).toLocaleDateString("en-NG", {
+  const [year, month, day] = dateValue.slice(0, 10).split("-").map(Number);
+
+  return new Date(year, month - 1, day).toLocaleDateString("en-NG", {
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric",
   });
+}
+
+// Convert 24-hour time into a visitor-friendly 12-hour format.
+function formatTime(timeValue) {
+  if (!timeValue) return "Time not specified";
+
+  const [hour, minute] = timeValue.split(":").map(Number);
+  const period = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 || 12;
+
+  return `${displayHour}:${String(minute).padStart(2, "0")} ${period}`;
 }
 
 
@@ -68,14 +81,43 @@ function renderEvent(event) {
     element("p", { className: "eyebrow", textContent: "EVENT DETAILS" }),
     element("h1", { textContent: event.title }),
     element("p", {
+      className: "event-category",
+      textContent: event.category || "Other",
+    }),
+    element("p", {
       className: "event-location",
       textContent: `${event.venue}, ${event.city}`,
     }),
     element("p", {
       className: "event-date",
-      textContent: formatDate(event.date),
+      textContent: `${formatDate(event.date)} • ${formatTime(event.startTime)}`,
     }),
   ]);
+
+  // Display the optional event image when the organizer provides one.
+  if (event.imageUrl) {
+    const eventImage = element("img", {
+      className: "event-detail-image",
+      src: event.imageUrl,
+      alt: event.title,
+      loading: "lazy",
+    });
+
+    // Hide the image if its URL cannot be loaded.
+    eventImage.addEventListener("error", () => eventImage.remove());
+
+    heading.appendChild(eventImage);
+  }
+
+  // Display the optional event description.
+  if (event.description) {
+    heading.appendChild(
+      element("p", {
+        className: "event-description",
+        textContent: event.description,
+      })
+    );
+  }
 
   const tiersHeading = element("h2", {
     textContent: "Choose your ticket",
@@ -96,7 +138,6 @@ function renderEvent(event) {
     tiersContainer
   );
 }
-
 
 
 function renderTier(tier) {

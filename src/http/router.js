@@ -23,6 +23,10 @@ export class Router {
   post(path, handler) {
     this.add("POST", path, handler);
   }
+
+  patch(path, handler) {
+    this.add("PATCH", path, handler);
+}
   
 /**
  * Compares the HTTP method

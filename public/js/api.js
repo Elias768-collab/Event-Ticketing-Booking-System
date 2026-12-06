@@ -86,6 +86,14 @@ export function getCurrentUser() {
   return request("/api/auth/me");
 }
 
+// Change the password of the authenticated user.
+export function changePassword(details) {
+  return request("/api/auth/change-password", {
+    method: "POST",
+    body: details,
+  });
+}
+
 // Attendee bookings.
 export function createBooking(details) {
   return request("/api/bookings", {
@@ -142,9 +150,22 @@ export function listMyEvents() {
   return request("/api/events/mine");
 }
 
+// Retrieve sales summaries for the logged-in organizer's events.
+export function getOrganizerSales() {
+  return request("/api/events/mine/sales");
+}
+
 export function createEvent(details) {
   return request("/api/events", {
     method: "POST",
+    body: details,
+  });
+}
+
+// Update an existing draft event.
+export function updateEvent(eventId, details) {
+  return request(`/api/events/${encodeURIComponent(eventId)}`, {
+    method: "PATCH",
     body: details,
   });
 }
