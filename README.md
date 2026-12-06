@@ -311,11 +311,59 @@ A successful response confirms that the server is running.
 
 ## Running the Application
 
-Open the application in your browser:
+## Production Deployment
 
-```text
-http://localhost:4000
-```
+VenueLink is deployed and accessible through Render.
+
+**Live Application:** https://event-ticketing-booking-system.onrender.com
+
+### Deployment Configuration
+
+The application is deployed as a Node.js web service using the `main` branch of this GitHub repository.
+
+| Setting | Value |
+|---|---|
+| Hosting platform | Render |
+| Runtime | Node.js |
+| Build command | `npm install` |
+| Start command | `node src/server.js` |
+| Database | SQLite |
+| Deployment branch | `main` |
+
+### Environment Variables
+
+The deployed application requires the following environment variables:
+
+| Variable | Purpose |
+|---|---|
+| `PORT` | HTTP server port provided by Render |
+| `JWT_SECRET` | Signs authentication tokens |
+| `TICKET_TOKEN_SECRET` | Signs digital ticket tokens |
+| `DATABASE_PATH` | Configures the SQLite database file location |
+
+The JWT and ticket-token secrets must be separate, randomly generated values of at least 32 characters. Secret values must never be committed to the repository.
+
+### Deployment Verification
+
+The deployed application was tested successfully.
+
+Verified workflows include:
+
+- Homepage and health endpoint availability.
+- Organizer and attendee registration and login.
+- Event creation, ticket-tier management and publishing.
+- Organizer-managed staff account creation.
+- Ticket booking and simulated payment.
+- QR ticket generation.
+- Staff login and QR ticket check-in.
+- Rejection of duplicate ticket scans.
+- Mobile browser compatibility on Android.
+
+### Hosting Limitations
+
+The application currently uses SQLite on Render's free web-service filesystem. Render Free does not provide persistent disks, so database records may be lost when the service restarts, redeploys or spins down.
+
+The deployed application is suitable for demonstration and evaluation, but persistent production data storage requires a persistent database solution.
 
 The application provides the following main workflows:
 
@@ -365,6 +413,7 @@ Run the complete automated test suite:
 ```bash
 npm test
 ```
+**Latest verified test result: 137 tests passed, 0 failed.**
 
 The automated tests cover:
 
@@ -443,7 +492,12 @@ Additional project documentation is available in the `docs/` directory:
 
 VenueLink includes event management, event discovery, ticket inventory, bookings, mock payments, refunds, waitlists, booking expiry, authentication, digital QR tickets, staff check-in and organizer-managed staff assignments.
 
-The application has been developed and tested locally. Deployment and final submission verification are separate release activities.
+The application has been successfully deployed to Render and verified through its live user workflows on desktop and Android mobile browsers.
+
+The automated test suite has 137 passing tests.
+
+The project is ready for final demonstration and submission.
+
 
 ## Author
 
