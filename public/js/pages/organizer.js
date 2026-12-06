@@ -6,7 +6,8 @@ import {
   updateEvent,
   addTicketTier,
   publishEvent,
-  unpublishEvent
+  unpublishEvent,
+  createStaffAccount
 } from "../api.js";
 
 import { getUser, clearSession } from "../session.js";
@@ -16,6 +17,11 @@ const createEventForm = document.querySelector("#create-event-form");
 const eventsContainer = document.querySelector("#organizer-events");
 const salesContainer = document.querySelector("#organizer-sales");
 const logoutButton = document.querySelector("#logout-button");
+
+// Staff account form elements.
+const staffForm = document.querySelector("#create-staff-form");
+const staffEventSelect = document.querySelector("#staff-event");
+const staffMessage = document.querySelector("#staff-message");
 // Store the ID of the draft currently being edited.
 let editingEventId = null;
 
@@ -86,6 +92,26 @@ function formatEventTime(timeValue) {
   const displayHour = hour % 12 || 12;
 
   return `${displayHour}:${String(minute).padStart(2, "0")} ${period}`;
+}
+
+// Show only this organizer's events in the staff assignment dropdown.
+function populateStaffEventOptions(events) {
+  if (!staffEventSelect) return;
+
+  const placeholder = makeElement("option", "Select an event");
+  placeholder.value = "";
+
+  const eventOptions = events.map((event) => {
+    const option = makeElement("option", event.title);
+    option.value = event.id;
+    return option;
+  });
+
+  staffEventSelect.replaceChildren(placeholder, ...eventOptions);
+
+  if (events.length === 0) {
+    placeholder.textContent = "Create an event first";
+  }
 }
 
 // Build the ticket-tier form for an event.
@@ -370,6 +396,7 @@ async function loadEvents() {
   try {
     const response = await listMyEvents();
     const events = response.data;
+    populateStaffEventOptions(events);
 
     eventsContainer.replaceChildren();
 
@@ -481,6 +508,43 @@ createEventForm.addEventListener("submit", async (event) => {
     submitButton.disabled = false;
   }
 });
+
+// Create a staff account and assign the staff member to an event.
+if (staffForm) {
+  staffForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const submitButton = staffForm.querySelector(
+      'button[type="submit"]'
+    );
+
+    const formData = new FormData(staffForm);
+
+    const details = {
+      name: formData.get("name").trim(),
+      email: formData.get("email").trim(),
+      password: formData.get("password"),
+      eventId: formData.get("eventId"),
+    };
+
+    submitButton.disabled = true;
+    staffMessage.textContent = "Creating staff account...";
+
+    try {
+      const response = await createStaffAccount(details);
+
+      staffMessage.textContent =
+        response.data?.message || "Staff account created successfully.";
+
+      staffForm.reset();
+    } catch (error) {
+      staffMessage.textContent =
+        error.message || "Could not create staff account.";
+    } finally {
+      submitButton.disabled = false;
+    }
+  });
+}
 
 // Sign out.
 logoutButton.addEventListener("click", () => {

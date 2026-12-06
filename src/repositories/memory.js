@@ -16,6 +16,9 @@ export function createMemoryRepository() {
   const users = new Map();
   const usersByEmail = new Map();
 
+  // Store staff-to-event assignments for in-memory tests.
+  const staffEventAssignments = new Map();
+
   return {
     // -------------------------
     // Users
@@ -31,6 +34,7 @@ export function createMemoryRepository() {
       const savedUser = {
         id: user.id,
         email: normalizedEmail,
+        name: user.name ?? null,
         passwordHash: user.passwordHash,
         role: user.role,
         createdAt: user.createdAt ?? new Date().toISOString(),
@@ -70,6 +74,39 @@ export function createMemoryRepository() {
       users.set(userId, updatedUser);
 
       return { ...updatedUser };
+    },
+
+    // -------------------------
+    // Staff assignments
+    // -------------------------
+
+    async createStaffAssignment(assignment) {
+      const key = `${assignment.staffId}:${assignment.eventId}`;
+
+      if (staffEventAssignments.has(key)) {
+        throw new DomainError(
+          "STAFF_ALREADY_ASSIGNED",
+          "This staff member is already assigned to the event."
+        );
+      }
+
+      const savedAssignment = {
+        id: assignment.id,
+        staffId: assignment.staffId,
+        eventId: assignment.eventId,
+        organizerId: assignment.organizerId,
+        createdAt: new Date().toISOString(),
+      };
+
+      staffEventAssignments.set(key, savedAssignment);
+
+      return { ...savedAssignment };
+    },
+
+    async isStaffAssignedToEvent(staffId, eventId) {
+      const key = `${staffId}:${eventId}`;
+
+      return staffEventAssignments.has(key);
     },
 
     // -------------------------

@@ -386,3 +386,101 @@ I also gained experience debugging a real database migration issue and a fronten
 Build 9 extended the project from ticket booking into event entry management. I learned how to generate signed QR tickets, verify them on the server and prevent a ticket from being used for multiple check-ins.
 
 I also learned that staff account creation and event-level staff assignment are separate concerns. The current implementation provisions staff through a trusted CLI process, while organizer-managed invitations and event-specific staff permissions remain future enhancements.
+
+## Build 10 – Event and Account Enhancements
+
+### 1. Event Categories and Discovery
+
+- **AI assistance:** Helped implement event categories and category-based filtering.
+- **Purpose:** Make event discovery more organized and allow attendees to find events by category.
+- **Implementation:** Added event category support to event data and the event discovery interface.
+- **My contribution:** Integrated the changes into the existing event creation and search workflows and tested them in the browser.
+
+### 2. Event Management Improvements
+
+- **AI assistance:** Guided the implementation of event descriptions, optional image URLs, start times and draft editing.
+- **Purpose:** Provide organizers with more complete event information and the ability to update unpublished events.
+- **Implementation:** Extended event creation and update functionality and added the corresponding frontend controls.
+- **My contribution:** Tested event creation and draft editing through the Organizer Dashboard.
+
+### 3. Organizer Sales Dashboard
+
+- **AI assistance:** Helped implement the organizer sales overview.
+- **Purpose:** Allow organizers to monitor event sales and ticket check-in activity.
+- **Implementation:** Added sales summaries and ticket statistics to the Organizer Dashboard.
+- **My contribution:** Integrated the dashboard into the browser frontend and verified the displayed information.
+
+### 4. Attendee Password Management
+
+- **AI assistance:** Guided the implementation of attendee password changes.
+- **Purpose:** Allow authenticated attendees to update their account passwords.
+- **Implementation:** Added the password-change workflow with password validation and secure password hashing.
+- **My contribution:** Tested the password-change workflow through the browser.
+
+### 5. Testing and Verification
+
+- **AI assistance:** Helped troubleshoot implementation issues and review automated test failures.
+- **Purpose:** Maintain existing functionality while introducing new event and account features.
+- **My contribution:** Ran the automated test suite and manually verified the new browser workflows.
+
+### Learning Outcomes
+
+- Understanding how event categories improve search and filtering.
+- Updating draft resources through API operations.
+- Presenting sales information through a dashboard.
+- Implementing authenticated password changes.
+- Connecting new backend features to an existing browser frontend.
+
+### Reflection
+
+Build 10 expanded the event management and account functionality of VenueLink. I gained practical experience extending an existing application without introducing a frontend framework and learned how to connect new API capabilities to existing user workflows.
+
+## Build 11 – Organizer-Managed Staff Accounts and Event-Level Check-in Authorization
+
+### 1. Staff Account Creation
+
+- **AI assistance:** Helped implement the staff service, API route, repository operations and organizer dashboard form.
+- **Purpose:** Allow organizers to create staff accounts without enabling public staff registration.
+- **Implementation:** Added `POST /api/staff`, staff account validation, password hashing and staff account creation.
+- **My contribution:** Integrated the feature into the Organizer Dashboard and manually created a staff account using organizer credentials.
+
+### 2. Event-Level Staff Assignment
+
+- **AI assistance:** Guided the implementation of staff-event assignment storage in SQLite and the in-memory repository.
+- **Purpose:** Ensure staff members can only check in tickets for events assigned to them.
+- **Implementation:** Added the `staff_event_assignments` table, repository methods and organizer ownership validation.
+- **My contribution:** Integrated the database and service changes and tested staff assignment through the browser.
+
+### 3. Check-in Authorization
+
+- **AI assistance:** Helped update the check-in service to verify staff assignment before accepting a ticket.
+- **Purpose:** Prevent staff members from checking in tickets for events they are not assigned to.
+- **Implementation:** The check-in service retrieves the ticket's event and verifies the staff-event assignment before recording check-in.
+- **My contribution:** Tested successful check-in for an assigned event and rejection for an unassigned event.
+
+### 4. Frontend Integration and Debugging
+
+- **AI assistance:** Helped connect the staff creation form to the API and populate the event selector using the organizer's events.
+- **Purpose:** Make staff account creation available directly from the Organizer Dashboard.
+- **Implementation:** Added the staff form, API client function and JavaScript submission handler.
+- **My contribution:** Investigated an event-loading issue and discovered that `organizer.html` was missing its JavaScript module reference. Added the correct script reference and verified that organizer events loaded and staff creation worked.
+
+### 5. Testing and Verification
+
+- **AI assistance:** Helped create and update tests for staff assignments and unauthorized check-in attempts.
+- **Purpose:** Verify staff authorization and prevent regressions.
+- **My contribution:** Ran the complete automated test suite and manually tested staff creation, login and event-level check-in restrictions.
+- **Verification:** The automated test suite passed during development. The final test count will be recorded after the final submission run.
+
+### Learning Outcomes
+
+- Understanding how organizers can provision staff accounts securely.
+- Understanding relational database relationships between users and events.
+- Implementing event-level authorization in addition to role-based authorization.
+- Understanding why authorization must be enforced by the backend.
+- Debugging missing frontend JavaScript module references.
+- Testing both successful and unauthorized check-in attempts.
+
+### Reflection
+
+Build 11 extended VenueLink's staff workflow by allowing organizers to create staff accounts and assign them to events they own. I learned that checking a user's role alone is not enough for event operations; the backend must also verify that the staff member has permission to access the specific event.

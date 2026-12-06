@@ -19,6 +19,8 @@ import { createCheckinService } from "../services/checkinService.js";
 import { registerCheckinRoutes } from "../routes/checkinRoutes.js";
 import { applySecurityHeaders } from "./securityHeaders.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
+import { createStaffService } from "../services/staffService.js";
+import { registerStaffRoutes } from "../routes/staffRoutes.js";
 
 const DEFAULT_PUBLIC_DIR = fileURLToPath(
   new URL("../../public/", import.meta.url)
@@ -164,6 +166,7 @@ export function createApp({
 } = {}) {
 
   const eventService = createEventService(repository);
+  const staffService = createStaffService(repository);
   const bookingService = createBookingService(
     repository,
     paymentGateway,
@@ -190,6 +193,7 @@ export function createApp({
   registerBookingRoutes(router, bookingService, authService);
   registerWaitlistRoutes(router, waitlistService, authService);
   registerCheckinRoutes(router, checkinService, authService);
+  registerStaffRoutes(router, staffService, authService);
 
   router.get("/health", () => ({
     status: 200,
